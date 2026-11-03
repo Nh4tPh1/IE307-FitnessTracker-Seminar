@@ -3,21 +3,67 @@ import { StyleSheet, View, Text, TouchableOpacity, ActivityIndicator } from 'rea
 import MapView, { Marker, Circle } from 'react-native-maps';
 import { getCurrentLocation, startWatchingLocation } from './LocationService';
 import { UIT_GEOFENCE } from '../../config/geofenceConfig';
-
+import { calculateDistance } from '../geofencing/geoFenceHelper';
+import {
+  checkGeofence,
+  detectGeofenceEntry,
+} from '../geofencing/geofenceEngine';
 export default function MapScreen() {
   const [currentCoords, setCurrentCoords] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isTracking, setIsTracking] = useState(false);
   const mapRef = useRef(null);
   const locationSubscription = useRef(null);
+  const [geofenceMessage, setGeofenceMessage] = useState(
+    'Đang chờ tín hiệu GPS...'
+  );
+  // Lưu trạng thái Geofence của lần cập nhật GPS trước
+  const previousInside = useRef(null);
+  // Tính khoảng cách từ vị trí hiện tại đến tâm Geofence
+  const distance = currentCoords
+    ? calculateDistance(
+        currentCoords.latitude,
+        currentCoords.longitude,
+        UIT_GEOFENCE.latitude,
+        UIT_GEOFENCE.longitude
+      )
+    : null;
+
+  // Xác định người dùng có nằm trong Geofence không
+  const isInsideGeofence =
+    distance !== null && distance <= UIT_GEOFENCE.radius;
+  const handleGeofenceUpdate = (newCoords) => {
+    const result = checkGeofence(newCoords, UIT_GEOFENCE);
+
+    // Kiểm tra người dùng vừa đi từ Ngoài vào Trong
+    const hasEntered = detectGeofenceEntry(
+      previousInside.current,
+      result.isInside
+    );
+
+    if (hasEntered) {
+      console.log('Vừa bước vào Geofence.');
+      setGeofenceMessage('Vừa bước vào Geofence.');
+    } else {
+      setGeofenceMessage(
+        result.isInside
+          ? 'Bạn đang ở trong Geofence.'
+          : 'Bạn đang ở ngoài Geofence.'
+      );
+    }
+
+    // Lưu trạng thái hiện tại để so sánh ở lần GPS tiếp theo
+    previousInside.current = result.isInside;
+  };
 
   useEffect(() => {
     // 1. Khi mở app, lấy ngay toạ độ ban đầu
     (async () => {
       const coords = await getCurrentLocation();
-      if (coords) {
-        setCurrentCoords(coords);
-      }
+    if (coords) {
+      setCurrentCoords(coords);
+      handleGeofenceUpdate(coords);
+    }
       setLoading(false);
     })();
 
@@ -42,6 +88,8 @@ export default function MapScreen() {
       const sub = await startWatchingLocation((newCoords) => {
         setCurrentCoords(newCoords);
 
+        // Kiểm tra Geofence mỗi khi GPS cập nhật
+        handleGeofenceUpdate(newCoords);
         // Tự động di chuyển camera theo người dùng
         if (mapRef.current) {
           mapRef.current.animateToRegion({
@@ -118,6 +166,7 @@ export default function MapScreen() {
       {/* Bảng điều khiển và hiển thị toạ độ nổi trên bản đồ */}
       <View style={styles.dashboardCard}>
         <Text style={styles.dashboardTitle}>📍 Thông số GPS Thời gian thực</Text>
+        <Text style={styles.infoText}>{geofenceMessage}</Text>
         {currentCoords ? (
           <View>
             <Text style={styles.infoText}>Vĩ độ (Lat): {currentCoords.latitude.toFixed(6)}</Text>
