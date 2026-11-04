@@ -39,19 +39,25 @@ export const getCurrentLocation = async () => {
 /**
  * Đăng ký lắng nghe toạ độ GPS thời gian thực (Real-time GPS Tracking)
  * @param {Function} onLocationUpdate Callback nhận toạ độ mới
- * @param {number} distanceFilter Khoảng cách tối thiểu (mét) để kích hoạt cập nhật
+ * @param {object} options Cấu hình tần suất và độ chính xác
  * @returns {Promise<Location.LocationSubscription | null>}
  */
-export const startWatchingLocation = async (onLocationUpdate, distanceFilter = 5) => {
+export const startWatchingLocation = async (onLocationUpdate, options = {}) => {
   try {
     const hasPermission = await requestLocationPermissions();
     if (!hasPermission) return null;
 
+    const {
+      accuracy = Location.Accuracy.High,
+      timeInterval = 1000,   // Quét mỗi 1 giây
+      distanceFilter = 2,    // Di chuyển tối thiểu 2 mét để kích hoạt
+    } = options;
+
     const subscription = await Location.watchPositionAsync(
       {
-        accuracy: Location.Accuracy.High,
-        timeInterval: 2000,     // Quét mỗi 2 giây
-        distanceFilter: distanceFilter, // Hoặc di chuyển tối thiểu X mét
+        accuracy,
+        timeInterval,
+        distanceFilter,
       },
       (location) => {
         onLocationUpdate(location.coords);
