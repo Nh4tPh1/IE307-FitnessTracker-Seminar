@@ -29,11 +29,20 @@ export default function MapScreen() {
   const [distanceToUit, setDistanceToUit] = useState(null);
   const [isInGeofence, setIsInGeofence] = useState(false);
 
+  // Dùng ref để tránh race condition / closure cũ trong hàm callback GPS
+  const trackingStatusRef = useRef('IDLE');
+  const lastPointRef = useRef(null);
+  const totalDistanceRef = useRef(0);
   const mapRef = useRef(null);
   const locationSubscription = useRef(null);
   const timerRef = useRef(null);
 
-  // 1. Khởi tạo vị trí ban đầu và bắt đầu lắng nghe GPS
+  // Đồng bộ ref mỗi khi state trackingStatus thay đổi
+  useEffect(() => {
+    trackingStatusRef.current = trackingStatus;
+  }, [trackingStatus]);
+
+  // 1. Khởi tạo vị trí ban đầu và bắt đầu lắng nghe GPS liên tục
   useEffect(() => {
     let isMounted = true;
 
@@ -41,19 +50,18 @@ export default function MapScreen() {
       const coords = await getCurrentLocation();
       if (coords && isMounted) {
         setCurrentCoords(coords);
-        updateGeofenceStatus(coords);
+        updateGeofence(coords);
       }
       if (isMounted) setLoading(false);
 
-      // Lắng nghe vị trí liên tục từ GPS Service
+      // Bắt đầu lắng nghe vị trí thời gian thực từ GPS
       const sub = await startWatchingLocation((newCoords) => {
         if (!isMounted) return;
-        setCurrentCoords(newCoords);
-        updateGeofenceStatus(newCoords);
+        handleIncomingLocation(newCoords);
       }, {
-        accuracy: 4, // High Accuracy
+        accuracy: 6, // BestForNavigation: Bắt tín hiệu vệ tinh mạnh nhất
         timeInterval: 1000,
-        distanceFilter: 2,
+        distanceFilter: 0, // Đảm bảo nhận toạ độ liên tục mỗi giây
       });
 
       locationSubscription.current = sub;
@@ -87,8 +95,64 @@ export default function MapScreen() {
     };
   }, [trackingStatus]);
 
-  // 3. Cập nhật trạng thái Geofence với khuôn viên UIT (Dùng hàm của TV2)
-  const updateGeofenceStatus = (coords) => {
+  // 3. Xử lý toạ độ GPS mới nhận được từ điện thoại
+  const handleIncomingLocation = (coords) => {
+    setCurrentCoords(coords);
+    updateGeofence(coords);
+
+    // Chỉ xử lý vẽ Polyline và tính khoảng cách khi người dùng đã bấm BẮT ĐẦU
+    if (trackingStatusRef.current !== 'RECORDING') return;
+
+    // Bộ lọc 1: Bỏ qua toạ độ nếu sai số GPS quá lớn (> 45m).
+    // Ở điều kiện thực tế (nhà cửa, cây cối), sai số thường là 15-35m.
+    if (coords.accuracy && coords.accuracy > 45) {
+      console.log(`[GPS Discard] Độ chính xác quá kém: ±${coords.accuracy.toFixed(1)}m`);
+      return;
+    }
+
+    const currentLat = coords.latitude;
+    const currentLng = coords.longitude;
+
+    if (!lastPointRef.current) {
+      // Điểm toạ độ đầu tiên của buổi chạy
+      lastPointRef.current = { latitude: currentLat, longitude: currentLng };
+      setRouteCoordinates([{ latitude: currentLat, longitude: currentLng }]);
+      return;
+    }
+
+    // Tính khoảng cách từ điểm gần nhất đến điểm mới
+    const deltaMeters = calculateDistance(
+      lastPointRef.current.latitude,
+      lastPointRef.current.longitude,
+      currentLat,
+      currentLng
+    );
+
+    // Bộ lọc 2 (Chống rung GPS Drift):
+    // Chỉ nhận điểm mới nếu người dùng thực sự di chuyển >= 1.5 mét hoặc vận tốc > 0.4 m/s (khoảng 1.5 km/h đi bộ)
+    const isMoving = coords.speed != null && coords.speed > 0.4;
+    if (deltaMeters >= 1.5 || isMoving) {
+      totalDistanceRef.current += deltaMeters;
+      setTotalDistance(totalDistanceRef.current);
+
+      const newPoint = { latitude: currentLat, longitude: currentLng };
+      lastPointRef.current = newPoint;
+      setRouteCoordinates((prev) => [...prev, newPoint]);
+
+      // Di chuyển camera theo người dùng
+      if (mapRef.current) {
+        mapRef.current.animateToRegion({
+          latitude: currentLat,
+          longitude: currentLng,
+          latitudeDelta: 0.003,
+          longitudeDelta: 0.003,
+        }, 800);
+      }
+    }
+  };
+
+  // Cập nhật trạng thái Geofence với khuôn viên UIT
+  const updateGeofence = (coords) => {
     if (!coords) return;
     try {
       const result = checkGeofence(coords, UIT_GEOFENCE);
@@ -99,57 +163,18 @@ export default function MapScreen() {
     }
   };
 
-  // 4. Xử lý thêm điểm vào Polyline & Lọc nhiễu GPS (Anti-Drift)
-  useEffect(() => {
-    if (trackingStatus !== 'RECORDING' || !currentCoords) return;
-
-    // Bộ lọc 1: Bỏ qua toạ độ có sai số quá lớn (> 20m)
-    if (currentCoords.accuracy && currentCoords.accuracy > 20) {
-      return;
-    }
-
-    setRouteCoordinates((prevRoute) => {
-      if (prevRoute.length === 0) {
-        return [{ latitude: currentCoords.latitude, longitude: currentCoords.longitude }];
-      }
-
-      const lastPoint = prevRoute[prevRoute.length - 1];
-      const deltaMeters = calculateDistance(
-        lastPoint.latitude,
-        lastPoint.longitude,
-        currentCoords.latitude,
-        currentCoords.longitude
-      );
-
-      // Bộ lọc 2 (Chống GPS Drift):
-      // Chỉ nhận điểm mới nếu di chuyển >= 2.5m hoặc vận tốc > 0.5 m/s (tránh đứng yên mà lộ trình bị giật)
-      const isMoving = currentCoords.speed != null && currentCoords.speed > 0.5;
-      if (deltaMeters >= 2.5 || isMoving) {
-        setTotalDistance((prevDist) => prevDist + deltaMeters);
-        return [...prevRoute, { latitude: currentCoords.latitude, longitude: currentCoords.longitude }];
-      }
-
-      return prevRoute;
-    });
-
-    // Camera di chuyển mượt theo người dùng khi đang chạy
-    if (mapRef.current && currentCoords) {
-      mapRef.current.animateToRegion({
-        latitude: currentCoords.latitude,
-        longitude: currentCoords.longitude,
-        latitudeDelta: 0.003,
-        longitudeDelta: 0.003,
-      }, 800);
-    }
-  }, [currentCoords, trackingStatus]);
-
-  // 5. Các hàm điều khiển buổi chạy (Start, Pause, Resume, Finish)
+  // 4. Các nút điều khiển buổi chạy
   const handleStart = () => {
     if (!currentCoords) {
-      Alert.alert('Chờ tín hiệu GPS', 'Đang xác định toạ độ, vui lòng thử lại sau vài giây.');
+      Alert.alert('Chờ tín hiệu GPS', 'Đang xác định vị trí vệ tinh, vui lòng thử lại sau vài giây.');
       return;
     }
-    setRouteCoordinates([{ latitude: currentCoords.latitude, longitude: currentCoords.longitude }]);
+
+    const startPoint = { latitude: currentCoords.latitude, longitude: currentCoords.longitude };
+    lastPointRef.current = startPoint;
+    totalDistanceRef.current = 0;
+
+    setRouteCoordinates([startPoint]);
     setTotalDistance(0);
     setDuration(0);
     setTrackingStatus('RECORDING');
@@ -165,27 +190,29 @@ export default function MapScreen() {
 
   const handleFinish = () => {
     Alert.alert(
-      'Hoàn thành buổi chạy',
-      `Tổng kết:\n- Quãng đường: ${(totalDistance / 1000).toFixed(2)} km\n- Thời gian: ${formatTime(duration)}\n- Pace trung bình: ${getPaceString()}\n- Calo tiêu thụ: ${calculateCalories()} kcal`,
+      'Tổng kết buổi tập',
+      `🎉 Bạn đã hoàn thành bài tập!\n- Quãng đường: ${(totalDistance / 1000).toFixed(2)} km (${Math.round(totalDistance)} mét)\n- Thời gian: ${formatTime(duration)}\n- Nhịp độ (Pace): ${getPaceString()}\n- Calo tiêu thụ: ${calculateCalories()} kcal\n- Số điểm GPS đã ghi: ${routeCoordinates.length}`,
       [
         {
-          text: 'Chạy lại từ đầu',
+          text: 'Đặt lại từ đầu',
           onPress: () => {
             setTrackingStatus('IDLE');
             setRouteCoordinates([]);
             setTotalDistance(0);
             setDuration(0);
+            totalDistanceRef.current = 0;
+            lastPointRef.current = null;
           },
         },
         {
-          text: 'Giữ lại lộ trình',
+          text: 'Giữ lại lộ trình trên bản đồ',
           onPress: () => setTrackingStatus('IDLE'),
         },
       ]
     );
   };
 
-  // 6. Định dạng và tính toán chỉ số
+  // 5. Định dạng chỉ số
   const formatTime = (seconds) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
@@ -199,7 +226,7 @@ export default function MapScreen() {
 
   const getPaceString = () => {
     const distanceKm = totalDistance / 1000;
-    if (distanceKm < 0.03 || duration < 5) return "--'--\"";
+    if (distanceKm < 0.02 || duration < 5) return "--'--\"";
     const paceSecondsPerKm = duration / distanceKm;
     if (!isFinite(paceSecondsPerKm) || paceSecondsPerKm > 3600) return "--'--\"";
     const pMins = Math.floor(paceSecondsPerKm / 60);
@@ -208,9 +235,18 @@ export default function MapScreen() {
   };
 
   const calculateCalories = () => {
-    // Ước lượng chuẩn theo trọng lượng người chạy 65kg: kcal = km * 65 * 1.036
     const distanceKm = totalDistance / 1000;
     return Math.round(distanceKm * 65 * 1.036);
+  };
+
+  // Đánh giá chất lượng GPS
+  const getGpsQualityText = () => {
+    if (!currentCoords || !currentCoords.accuracy) return 'Đang tìm vệ tinh...';
+    const acc = currentCoords.accuracy;
+    if (acc <= 15) return `Rất tốt (±${acc.toFixed(0)}m)`;
+    if (acc <= 30) return `Tốt (±${acc.toFixed(0)}m)`;
+    if (acc <= 45) return `Trung bình (±${acc.toFixed(0)}m)`;
+    return `Yếu (±${acc.toFixed(0)}m - Cần ra không gian thoáng)`;
   };
 
   if (loading) {
@@ -218,7 +254,7 @@ export default function MapScreen() {
       <View style={styles.centerContainer}>
         <ActivityIndicator size="large" color="#0066CC" />
         <Text style={{ marginTop: 10, fontSize: 15, color: '#555' }}>
-          Đang khởi tạo bản đồ & kết nối GPS...
+          Đang kết nối vệ tinh GPS & Tải bản đồ...
         </Text>
       </View>
     );
@@ -294,12 +330,22 @@ export default function MapScreen() {
 
       {/* 📊 BOTTOM DASHBOARD: THỐNG KÊ FITNESS THỜI GIAN THỰC */}
       <View style={styles.dashboardCard}>
+        {/* Dải thông tin chẩn đoán GPS trực tiếp (GPS Diagnostics) */}
+        <View style={styles.diagnosticsRow}>
+          <Text style={styles.diagnosticsText}>
+            🛰️ GPS: <Text style={{ fontWeight: 'bold' }}>{getGpsQualityText()}</Text>
+          </Text>
+          <Text style={styles.diagnosticsText}>
+            📍 Điểm ghi: <Text style={{ fontWeight: 'bold' }}>{routeCoordinates.length}</Text>
+          </Text>
+        </View>
+
         {/* Hàng 1: Quãng đường chính */}
         <View style={styles.mainMetricRow}>
           <Text style={styles.mainMetricValue}>
             {(totalDistance / 1000).toFixed(2)}
           </Text>
-          <Text style={styles.mainMetricUnit}>KM</Text>
+          <Text style={styles.mainMetricUnit}>KM ({Math.round(totalDistance)}m)</Text>
         </View>
 
         {/* Hàng 2: Lưới chỉ số phụ */}
@@ -424,27 +470,39 @@ const styles = StyleSheet.create({
     right: 16,
     backgroundColor: 'rgba(255, 255, 255, 0.96)',
     borderRadius: 20,
-    padding: 18,
+    padding: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
     shadowRadius: 8,
     elevation: 8,
   },
+  diagnosticsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderColor: '#F0F0F0',
+    marginBottom: 8,
+  },
+  diagnosticsText: {
+    fontSize: 11,
+    color: '#555',
+  },
   mainMetricRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'center',
-    marginBottom: 10,
+    marginBottom: 6,
   },
   mainMetricValue: {
-    fontSize: 48,
+    fontSize: 44,
     fontWeight: '900',
     color: '#0066CC',
     letterSpacing: 1,
   },
   mainMetricUnit: {
-    fontSize: 18,
+    fontSize: 14,
     fontWeight: '700',
     color: '#666',
     marginLeft: 6,
@@ -456,7 +514,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderBottomWidth: 1,
     borderColor: '#EFEFEF',
-    marginBottom: 14,
+    marginBottom: 12,
   },
   metricItem: {
     alignItems: 'center',
@@ -474,14 +532,14 @@ const styles = StyleSheet.create({
     color: '#222',
   },
   controlsRow: {
-    marginTop: 4,
+    marginTop: 2,
   },
   actionButtonGroup: {
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
   btn: {
-    paddingVertical: 14,
+    paddingVertical: 13,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',

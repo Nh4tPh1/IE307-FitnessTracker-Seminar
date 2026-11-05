@@ -22,12 +22,12 @@ export const getCurrentLocation = async () => {
   try {
     const hasPermission = await requestLocationPermissions();
     if (!hasPermission) {
-      alert('Ứng dụng cần quyền vị trí để hiển thị bản đồ!');
+      alert('Ứng dụng cần quyền vị trí chính xác để vẽ bản đồ!');
       return null;
     }
 
     const location = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.High,
+      accuracy: Location.Accuracy.BestForNavigation,
     });
     return location.coords;
   } catch (error) {
@@ -48,9 +48,9 @@ export const startWatchingLocation = async (onLocationUpdate, options = {}) => {
     if (!hasPermission) return null;
 
     const {
-      accuracy = Location.Accuracy.High,
+      accuracy = Location.Accuracy.BestForNavigation,
       timeInterval = 1000,   // Quét mỗi 1 giây
-      distanceFilter = 2,    // Di chuyển tối thiểu 2 mét để kích hoạt
+      distanceFilter = 0,    // 0 mét: đảm bảo Android liên tục phát sự kiện khi di chuyển
     } = options;
 
     const subscription = await Location.watchPositionAsync(
@@ -60,7 +60,9 @@ export const startWatchingLocation = async (onLocationUpdate, options = {}) => {
         distanceFilter,
       },
       (location) => {
-        onLocationUpdate(location.coords);
+        if (location && location.coords) {
+          onLocationUpdate(location.coords);
+        }
       }
     );
     return subscription;
