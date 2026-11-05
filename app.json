@@ -6,6 +6,19 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Ứng dụng cần quyền vị trí để theo dõi lộ trình tập luyện của bạn.",
+          "locationAlwaysAndWhenInUsePermission": "Ứng dụng cần quyền vị trí nền để kích hoạt GPS và Geofence ngay cả khi tắt màn hình.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      "expo-status-bar"
+    ],
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
@@ -16,21 +29,38 @@
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Ứng dụng cần quyền vị trí để theo dõi lộ trình tập luyện của bạn.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Ứng dụng cần quyền vị trí nền để kích hoạt vùng Geofence ngay cả khi tắt màn hình.",
-        "UIBackgroundModes": ["location", "fetch"]
+        "UIBackgroundModes": [
+          "location",
+          "fetch"
+        ]
       }
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
-      },
+  "foregroundImage": "./assets/android-icon-foreground.png",
+  "backgroundImage": "./assets/android-icon-background.png",
+  "backgroundColor": "#ffffff"
+},
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_LOCATION"
-      ]
+        "FOREGROUND_SERVICE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS"
+      ],
+      "package": "com.trungggg.fitnesstrackerseminar"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "dd4b8404-6ed9-46f4-b90d-7172a3ad3395"
+      }
     }
   }
 }
