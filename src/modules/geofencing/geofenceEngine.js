@@ -1,3 +1,4 @@
+
 import { calculateDistance } from './geoFenceHelper';
 
 // Kiểm tra vị trí hiện tại so với vùng Geofence

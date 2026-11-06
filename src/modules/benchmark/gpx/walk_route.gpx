@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx creator="https://gpx.studio" version="1.1" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd http://www.garmin.com/xmlschemas/GpxExtensions/v3 http://www.garmin.com/xmlschemas/GpxExtensionsv3.xsd http://www.garmin.com/xmlschemas/TrackPointExtension/v1 http://www.garmin.com/xmlschemas/TrackPointExtensionv1.xsd http://www.garmin.com/xmlschemas/PowerExtension/v1 http://www.garmin.com/xmlschemas/PowerExtensionv1.xsd http://www.topografix.com/GPX/gpx_style/0/2 http://www.topografix.com/GPX/gpx_style/0/2/gpx_style.xsd" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xmlns:gpxx="http://www.garmin.com/xmlschemas/GpxExtensions/v3" xmlns:gpxpx="http://www.garmin.com/xmlschemas/PowerExtension/v1" xmlns:gpx_style="http://www.topografix.com/GPX/gpx_style/0/2">
+  <metadata>
+    <name>UIT Campus Walk (5km/h)</name>
+    <author>
+      <name>gpx.studio</name>
+      <link href="https://gpx.studio"/>
+    </author>
+  </metadata>
+  <trk>
+    <name>UIT Campus Walk (5km/h)</name>
+    <trkseg>
+      <trkpt lat="10.870923048905738" lon="106.80233853169227">
+        <ele>28.6868401732869</ele>
+        <time>2026-10-21T17:00:00.000Z</time>
+      </trkpt>
+      <trkpt lat="10.870759142463342" lon="106.8021868030371">
+        <ele>29</ele>
+        <time>2026-10-21T17:00:19.073Z</time>
+      </trkpt>
+      <trkpt lat="10.870610136528825" lon="106.80203507438347">
+        <ele>28.955438412647986</ele>
+        <time>2026-10-21T17:00:36.180Z</time>
+      </trkpt>
+      <trkpt lat="10.870461130519885" lon="106.80215645730698">
+        <ele>28.259158636646628</ele>
+        <time>2026-10-21T17:00:51.130Z</time>
+      </trkpt>
+      <trkpt lat="10.870312124435841" lon="106.80230818596061">
+        <ele>27.481082791578956</ele>
+        <time>2026-10-21T17:01:06.981Z</time>
+      </trkpt>
+      <trkpt lat="10.8701631182781" lon="106.8024295688856">
+        <ele>27.15234158708614</ele>
+        <time>2026-10-21T17:01:21.063Z</time>
+      </trkpt>
+      <trkpt lat="10.870014112045922" lon="106.80253577894337">
+        <ele>26.866944876965132</ele>
+        <time>2026-10-21T17:01:35.639Z</time>
+      </trkpt>
+      <trkpt lat="10.869954509532235" lon="106.80270268046286">
+        <ele>27.527756343246438</ele>
+        <time>2026-10-21T17:01:50.815Z</time>
+      </trkpt>
+      <trkpt lat="10.86988000637298" lon="106.80282406338642">
+        <ele>28.075497629411984</ele>
+        <time>2026-10-21T17:02:04.201Z</time>
+      </trkpt>
+      <trkpt lat="10.869865105738597" lon="106.80303648350332">
+        <ele>29.357128673931584</ele>
+        <time>2026-10-21T17:02:24.996Z</time>
+      </trkpt>
+      <trkpt lat="10.86988000637298" lon="106.80324890362022">
+        <ele>30.07199248395508</ele>
+        <time>2026-10-21T17:02:45.861Z</time>
+      </trkpt>
+      <trkpt lat="10.869805503195138" lon="106.80347649660149">
+        <ele>31.08262372808531</ele>
+        <time>2026-10-21T17:03:07.859Z</time>
+      </trkpt>
+      <trkpt lat="10.869805503195138" lon="106.80364339812246">
+        <ele>30.19884226441354</ele>
+        <time>2026-10-21T17:03:21.210Z</time>
+      </trkpt>
+      <trkpt lat="10.869730999999419" lon="106.80381029964195">
+        <ele>28.87351618361228</ele>
+        <time>2026-10-21T17:03:34.959Z</time>
+      </trkpt>
+      <trkpt lat="10.869581993550753" lon="106.80381029964195">
+        <ele>28.625671839982544</ele>
+        <time>2026-10-21T17:03:44.485Z</time>
+      </trkpt>
+      <trkpt lat="10.869388285056758" lon="106.80382547250781">
+        <ele>27.149960857906834</ele>
+        <time>2026-10-21T17:03:56.772Z</time>
+      </trkpt>
+      <trkpt lat="10.869209477104945" lon="106.80385581823799">
+        <ele>26</ele>
+        <time>2026-10-21T17:04:09.266Z</time>
+      </trkpt>
+      <trkpt lat="10.869045569721251" lon="106.8039165097012">
+        <ele>25.994323577266186</ele>
+        <time>2026-10-21T17:04:21.144Z</time>
+      </trkpt>
+      <trkpt lat="10.868926364294992" lon="106.80397720116292">
+        <ele>25.640770187135786</ele>
+        <time>2026-10-21T17:04:30.906Z</time>
+      </trkpt>
+      <trkpt lat="10.868792258133197" lon="106.80409858408649">
+        <ele>25.243022622249555</ele>
+        <time>2026-10-21T17:04:44.696Z</time>
+      </trkpt>
+      <trkpt lat="10.868643251216454" lon="106.8040378926247">
+        <ele>24.80108088464476</ele>
+        <time>2026-10-21T17:04:56.622Z</time>
+      </trkpt>
+      <trkpt lat="10.86853894633012" lon="106.80384064537355">
+        <ele>24.2250787873636</ele>
+        <time>2026-10-21T17:05:12.991Z</time>
+      </trkpt>
+    </trkseg>
+  </trk>
+</gpx>
