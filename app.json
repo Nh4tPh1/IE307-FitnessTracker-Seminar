@@ -16,21 +16,48 @@
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Ứng dụng cần quyền vị trí để theo dõi lộ trình tập luyện của bạn.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Ứng dụng cần quyền vị trí nền để kích hoạt vùng Geofence ngay cả khi tắt màn hình.",
-        "UIBackgroundModes": ["location", "fetch"]
-      }
+        "UIBackgroundModes": [
+          "location",
+          "fetch"
+        ]
+      },
+      "bundleIdentifier": "com.ie307.fitnesstracker"
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_LOCATION"
-      ]
-    }
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ],
+      "package": "com.ie307.fitnesstracker",
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSy_GIA_LAP_API_KEY_DE_TEST_1234567"
+        }
+      }
+    },
+    "scheme": "fitnesstracker",
+    "plugins": [
+      "expo-dev-client",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Ứng dụng cần quyền vị trí nền để kích hoạt vùng Geofence ngay cả khi tắt màn hình.",
+          "locationWhenInUsePermission": "Ứng dụng cần quyền vị trí để theo dõi lộ trình tập luyện của bạn.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      "expo-notifications",
+      "expo-task-manager"
+    ]
   }
 }
