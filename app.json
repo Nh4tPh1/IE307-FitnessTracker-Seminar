@@ -37,16 +37,12 @@
         "FOREGROUND_SERVICE_LOCATION",
         "POST_NOTIFICATIONS"
       ],
-      "package": "com.ie307.fitnesstracker",
-      "config": {
-        "googleMaps": {
-          "apiKey": "AIzaSy_GIA_LAP_API_KEY_DE_TEST_1234567"
-        }
-      }
+      "package": "com.ie307.fitnesstracker"
     },
     "scheme": "fitnesstracker",
     "plugins": [
       "expo-dev-client",
+      
       [
         "expo-location",
         {

@@ -1,4 +1,7 @@
 import * as Battery from 'expo-battery';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import { Alert } from 'react-native';
 
 class MetricsLogger {
   constructor() {
@@ -13,7 +16,7 @@ class MetricsLogger {
 
   /**
    * Bắt đầu phiên đo đạc 15 phút
-   * @param {string} modeName - 'HIGH_ACCURACY' hoặc 'BALANCED_POWER'
+   * @param {string} modeName 'HIGH_ACCURACY' hoặc 'BALANCED_POWER'
    */
   async startBenchmark(modeName) {
     this.isLogging = true;
@@ -60,7 +63,6 @@ class MetricsLogger {
       batteryDrop = Math.max(0, this.startBattery - currentBattery);
     } else {
       // Công thức ước tính tiêu hao năng lượng nếu chạy trên máy ảo không có pin thật:
-      // Dựa trên số lần gọi phần cứng GPS và chế độ quét
       const drainPerCall = this.modeName === 'HIGH_ACCURACY' ? 0.0085 : 0.0045;
       batteryDrop = Number((this.gpsUpdateCount * drainPerCall).toFixed(2));
     }
@@ -75,17 +77,66 @@ class MetricsLogger {
     console.log(`[Mốc ${elapsedMinutes} phút] Chế độ: ${this.modeName} | Số lần quét GPS: ${this.gpsUpdateCount} | Pin sụt: ${batteryDrop}%`);
 
     if (elapsedMinutes >= 15) {
-      this.stopBenchmark();
+      await this.stopBenchmark();
     }
   }
 
-  stopBenchmark() {
+  /**
+   * Dừng đo đạc, hiển thị kết quả lên màn hình và xuất file
+   */
+  async stopBenchmark() {
     if (!this.isLogging) return null;
     this.isLogging = false;
     if (this.timer) clearInterval(this.timer);
 
-    console.log(`=== [KẾT THÚC 15 PHÚT: ${this.modeName}] ===`);
+    console.log(`\n=== [KẾT THÚC 15 PHÚT: ${this.modeName}] ===`);
     console.table(this.history);
+
+    const dropArray = this.history.map(item => item.batteryDrop);
+    const finalDrop = dropArray[dropArray.length - 1];
+    const totalCalls = this.gpsUpdateCount;
+
+    // 1. In ra Terminal để copy dán vào Python
+    console.log(`\n🔥 COPY ĐOẠN NÀY DÁN VÀO FILE PYTHON 🔥`);
+    if (this.modeName === 'HIGH_ACCURACY') {
+      console.log(`high_acc_drop = [${dropArray.join(', ')}]`);
+      console.log(`high_vals = [${(totalCalls / 100).toFixed(2)}, ${finalDrop}]`);
+    } else {
+      console.log(`balanced_drop = [${dropArray.join(', ')}]`);
+      console.log(`bal_vals = [${(totalCalls / 100).toFixed(2)}, ${finalDrop}]`);
+    }
+    console.log(`========================================\n`);
+
+    // 2. HIỂN THỊ TRỰC TIẾP LÊN MÀN HÌNH ĐIỆN THOẠI
+    Alert.alert(
+      "📊 Báo cáo Benchmark",
+      `Thực hiện: Trần Trí Thiện (24521670)\n` +
+      `Chế độ: ${this.modeName}\n\n` +
+      `🔹 Số lần gọi GPS: ${totalCalls} lần\n` +
+      `🔹 Pin sụt giảm: ${finalDrop}%\n\n` +
+      `Hãy nhập 2 số này vào file Python để vẽ biểu đồ nhé!`,
+      [{ text: "OK, Đã chép số liệu" }]
+    );
+
+    // 3. Xuất file JSON và bật bảng Chia sẻ
+    try {
+      const fileName = `Benchmark_${this.modeName}_${Date.now()}.json`;
+      const fileUri = FileSystem.documentDirectory + fileName;
+      const fileData = JSON.stringify({
+        mode: this.modeName,
+        totalGpsCalls: totalCalls,
+        totalBatteryDrop: finalDrop,
+        detailedHistory: this.history
+      }, null, 2);
+
+      await FileSystem.writeAsStringAsync(fileUri, fileData);
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(fileUri, { dialogTitle: "Lưu dữ liệu Benchmark" });
+      }
+    } catch (error) {
+      console.log('Không thể xuất file chia sẻ:', error);
+    }
+
     return this.history;
   }
 }

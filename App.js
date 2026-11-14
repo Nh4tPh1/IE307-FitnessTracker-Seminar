@@ -1,6 +1,9 @@
 import React from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View, SafeAreaView } from 'react-native';
+import { StyleSheet, SafeAreaView } from 'react-native';
+// Phải import sớm để TaskManager.defineTask chạy ở phạm vi toàn cục
+import './src/modules/background/backgroundTask';
+import './src/modules/background/notificationHelper';
 import MapScreen from './src/modules/gps/MapScreen';
 
 export default function App() {

@@ -20,7 +20,7 @@ export async function sendLocalNotification() {
       name: 'Thông báo',
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 150, 250],
-      sound: 'default',
+      sound: true,
     });
   }
 
