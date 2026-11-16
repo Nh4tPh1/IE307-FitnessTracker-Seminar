@@ -12,8 +12,8 @@ Notifications.setNotificationHandler({
   }),
 });
 
-// Hàm gửi thông báo nội bộ
-export async function sendLocalNotification() {
+// Hàm gửi thông báo nội bộ (hỗ trợ tùy chỉnh tiêu đề và nội dung)
+export async function sendLocalNotification(customContent = {}) {
   // Tạo kênh thông báo trên Android
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('default', {
@@ -46,8 +46,8 @@ export async function sendLocalNotification() {
   // Gửi thông báo ngay lập tức
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: 'Fitness Tracker',
-      body: 'Bạn đã kích hoạt thông báo thành công!',
+      title: customContent.title || 'Fitness Tracker',
+      body: customContent.body || 'Bạn đã kích hoạt thông báo thành công!',
       sound: 'default',
     },
     trigger: null,

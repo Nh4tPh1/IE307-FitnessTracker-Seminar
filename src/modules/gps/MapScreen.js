@@ -6,12 +6,16 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
+  Vibration,
 } from 'react-native';
 import MapView, { Marker, Circle, Polyline } from 'react-native-maps';
 import { getCurrentLocation, startWatchingLocation } from './LocationService';
 import { UIT_GEOFENCE } from '../../config/geofenceConfig';
 import { calculateDistance } from '../geofencing/geoFenceHelper';
-import { checkGeofence } from '../geofencing/geofenceEngine';
+import { checkGeofence, detectGeofenceEntry } from '../geofencing/geofenceEngine';
+import { sendLocalNotification } from '../background/notificationHelper';
+import { startBackgroundTask, stopBackgroundTask } from '../background/backgroundTask';
+import batteryOptimizer from '../benchmark/batteryOptimizer';
 
 export default function MapScreen() {
   const [currentCoords, setCurrentCoords] = useState(null);
@@ -29,46 +33,69 @@ export default function MapScreen() {
   const [distanceToUit, setDistanceToUit] = useState(null);
   const [isInGeofence, setIsInGeofence] = useState(false);
 
+  // Tích hợp Stage 3: Chế độ tối ưu pin (TV4) & Thống kê gói tin GPS
+  const [gpsMode, setGpsMode] = useState(batteryOptimizer.getCurrentConfig().name);
+  const [gpsUpdateCount, setGpsUpdateCount] = useState(0);
+
   // Dùng ref để tránh race condition / closure cũ trong hàm callback GPS
   const trackingStatusRef = useRef('IDLE');
   const lastPointRef = useRef(null);
   const totalDistanceRef = useRef(0);
+  const previousInsideRef = useRef(null);
   const mapRef = useRef(null);
   const locationSubscription = useRef(null);
   const timerRef = useRef(null);
+  const isMountedRef = useRef(true);
 
   // Đồng bộ ref mỗi khi state trackingStatus thay đổi
   useEffect(() => {
     trackingStatusRef.current = trackingStatus;
   }, [trackingStatus]);
 
+  // Hàm khởi động / khởi động lại trình theo dõi GPS theo cấu hình Pin của TV4
+  const startGpsWatcher = async (config) => {
+    if (locationSubscription.current) {
+      locationSubscription.current.remove();
+      locationSubscription.current = null;
+    }
+
+    const sub = await startWatchingLocation(
+      (newCoords) => {
+        if (!isMountedRef.current) return;
+        handleIncomingLocation(newCoords);
+      },
+      {
+        accuracy: config.accuracy,
+        timeInterval: config.timeInterval,
+        distanceFilter: config.distanceFilter,
+      }
+    );
+
+    if (isMountedRef.current) {
+      locationSubscription.current = sub;
+    } else if (sub) {
+      sub.remove();
+    }
+  };
+
   // 1. Khởi tạo vị trí ban đầu và bắt đầu lắng nghe GPS liên tục
   useEffect(() => {
-    let isMounted = true;
+    isMountedRef.current = true;
 
     (async () => {
       const coords = await getCurrentLocation();
-      if (coords && isMounted) {
+      if (coords && isMountedRef.current) {
         setCurrentCoords(coords);
         updateGeofence(coords);
       }
-      if (isMounted) setLoading(false);
+      if (isMountedRef.current) setLoading(false);
 
-      // Bắt đầu lắng nghe vị trí thời gian thực từ GPS
-      const sub = await startWatchingLocation((newCoords) => {
-        if (!isMounted) return;
-        handleIncomingLocation(newCoords);
-      }, {
-        accuracy: 6, // BestForNavigation: Bắt tín hiệu vệ tinh mạnh nhất
-        timeInterval: 1000,
-        distanceFilter: 0, // Đảm bảo nhận toạ độ liên tục mỗi giây
-      });
-
-      locationSubscription.current = sub;
+      // Bắt đầu lắng nghe với cấu hình từ BatteryOptimizer
+      await startGpsWatcher(batteryOptimizer.getCurrentConfig());
     })();
 
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
       if (locationSubscription.current) {
         locationSubscription.current.remove();
       }
@@ -97,14 +124,14 @@ export default function MapScreen() {
 
   // 3. Xử lý toạ độ GPS mới nhận được từ điện thoại
   const handleIncomingLocation = (coords) => {
+    setGpsUpdateCount((prev) => prev + 1);
     setCurrentCoords(coords);
     updateGeofence(coords);
 
     // Chỉ xử lý vẽ Polyline và tính khoảng cách khi người dùng đã bấm BẮT ĐẦU
     if (trackingStatusRef.current !== 'RECORDING') return;
 
-    // Bộ lọc 1: Bỏ qua toạ độ nếu sai số GPS quá lớn (> 45m).
-    // Ở điều kiện thực tế (nhà cửa, cây cối), sai số thường là 15-35m.
+    // Bộ lọc 1: Bỏ qua toạ độ nếu sai số GPS quá lớn (> 45m)
     if (coords.accuracy && coords.accuracy > 45) {
       console.log(`[GPS Discard] Độ chính xác quá kém: ±${coords.accuracy.toFixed(1)}m`);
       return;
@@ -114,13 +141,11 @@ export default function MapScreen() {
     const currentLng = coords.longitude;
 
     if (!lastPointRef.current) {
-      // Điểm toạ độ đầu tiên của buổi chạy
       lastPointRef.current = { latitude: currentLat, longitude: currentLng };
       setRouteCoordinates([{ latitude: currentLat, longitude: currentLng }]);
       return;
     }
 
-    // Tính khoảng cách từ điểm gần nhất đến điểm mới
     const deltaMeters = calculateDistance(
       lastPointRef.current.latitude,
       lastPointRef.current.longitude,
@@ -128,8 +153,7 @@ export default function MapScreen() {
       currentLng
     );
 
-    // Bộ lọc 2 (Chống rung GPS Drift):
-    // Chỉ nhận điểm mới nếu người dùng thực sự di chuyển >= 1.5 mét hoặc vận tốc > 0.4 m/s (khoảng 1.5 km/h đi bộ)
+    // Bộ lọc 2 (Chống rung GPS Drift): di chuyển >= 1.5m hoặc tốc độ > 0.4 m/s
     const isMoving = coords.speed != null && coords.speed > 0.4;
     if (deltaMeters >= 1.5 || isMoving) {
       totalDistanceRef.current += deltaMeters;
@@ -139,32 +163,67 @@ export default function MapScreen() {
       lastPointRef.current = newPoint;
       setRouteCoordinates((prev) => [...prev, newPoint]);
 
-      // Di chuyển camera theo người dùng
       if (mapRef.current) {
-        mapRef.current.animateToRegion({
-          latitude: currentLat,
-          longitude: currentLng,
-          latitudeDelta: 0.003,
-          longitudeDelta: 0.003,
-        }, 800);
+        mapRef.current.animateToRegion(
+          {
+            latitude: currentLat,
+            longitude: currentLng,
+            latitudeDelta: 0.003,
+            longitudeDelta: 0.003,
+          },
+          800
+        );
       }
     }
   };
 
-  // Cập nhật trạng thái Geofence với khuôn viên UIT
+  // Cập nhật trạng thái Geofence & Kích hoạt Thông báo đẩy (Tích hợp TV2 + TV3)
   const updateGeofence = (coords) => {
     if (!coords) return;
     try {
       const result = checkGeofence(coords, UIT_GEOFENCE);
       setDistanceToUit(Math.round(result.distance));
       setIsInGeofence(result.isInside);
+
+      // Phát hiện khoảnh khắc vừa bước từ Ngoài vào Trong khuôn viên UIT
+      if (detectGeofenceEntry(previousInsideRef.current, result.isInside)) {
+        Vibration.vibrate(400);
+        sendLocalNotification({
+          title: '📍 Đã đến khuôn viên UIT!',
+          body: 'Bạn vừa bước vào khu vực Geofence UIT. Chúc bạn tập luyện hiệu quả!',
+        }).catch((err) => console.warn('Không thể gửi thông báo vào vùng:', err.message));
+      } else if (previousInsideRef.current === true && result.isInside === false) {
+        // Khi vừa rời khỏi khuôn viên UIT
+        sendLocalNotification({
+          title: '👋 Đã rời khuôn viên UIT',
+          body: `Bạn vừa ra khỏi vùng UIT. Quãng đường hiện tại: ${(totalDistanceRef.current / 1000).toFixed(2)} km.`,
+        }).catch((err) => console.warn('Không thể gửi thông báo rời vùng:', err.message));
+      }
+
+      previousInsideRef.current = result.isInside;
     } catch (err) {
       console.warn('Lỗi kiểm tra Geofence:', err);
     }
   };
 
-  // 4. Các nút điều khiển buổi chạy
-  const handleStart = () => {
+  // Nút chuyển đổi chế độ Tiết kiệm Pin (Tích hợp TV4)
+  const handleToggleBatteryMode = () => {
+    const newConfig = batteryOptimizer.toggleMode((config) => {
+      setGpsMode(config.name);
+      startGpsWatcher(config);
+    });
+
+    const isSaving = newConfig.name === 'BALANCED_POWER';
+    Alert.alert(
+      isSaving ? '🔋 Đã bật Tiết kiệm Pin' : '⚡ Đã bật Hiệu năng Cao',
+      isSaving
+        ? 'Tần suất GPS: 5 giây/lần, di chuyển tối thiểu 10m mới cập nhật.'
+        : 'Tần suất GPS: 1 giây/lần, độ chính xác cao nhất (High Accuracy).'
+    );
+  };
+
+  // 4. Các nút điều khiển buổi chạy (Kết hợp Background Task TV3)
+  const handleStart = async () => {
     if (!currentCoords) {
       Alert.alert('Chờ tín hiệu GPS', 'Đang xác định vị trí vệ tinh, vui lòng thử lại sau vài giây.');
       return;
@@ -177,7 +236,15 @@ export default function MapScreen() {
     setRouteCoordinates([startPoint]);
     setTotalDistance(0);
     setDuration(0);
+    setGpsUpdateCount(0);
     setTrackingStatus('RECORDING');
+
+    // Kích hoạt Background Task để chạy ngầm khi bấm nút Home (an toàn nếu chưa cấp quyền nền)
+    try {
+      await startBackgroundTask();
+    } catch (err) {
+      console.log('[Background Info] Không thể bật tác vụ nền:', err.message);
+    }
   };
 
   const handlePause = () => {
@@ -188,10 +255,16 @@ export default function MapScreen() {
     setTrackingStatus('RECORDING');
   };
 
-  const handleFinish = () => {
+  const handleFinish = async () => {
+    try {
+      await stopBackgroundTask();
+    } catch (err) {
+      console.log('[Background Info] Lỗi dừng tác vụ nền:', err.message);
+    }
+
     Alert.alert(
       'Tổng kết buổi tập',
-      `🎉 Bạn đã hoàn thành bài tập!\n- Quãng đường: ${(totalDistance / 1000).toFixed(2)} km (${Math.round(totalDistance)} mét)\n- Thời gian: ${formatTime(duration)}\n- Nhịp độ (Pace): ${getPaceString()}\n- Calo tiêu thụ: ${calculateCalories()} kcal\n- Số điểm GPS đã ghi: ${routeCoordinates.length}`,
+      `🎉 Bạn đã hoàn thành bài tập!\n- Quãng đường: ${(totalDistance / 1000).toFixed(2)} km (${Math.round(totalDistance)} mét)\n- Thời gian: ${formatTime(duration)}\n- Nhịp độ (Pace): ${getPaceString()}\n- Calo tiêu thụ: ${calculateCalories()} kcal\n- Gói tin GPS / Điểm ghi: ${gpsUpdateCount} / ${routeCoordinates.length}`,
       [
         {
           text: 'Đặt lại từ đầu',
@@ -200,6 +273,7 @@ export default function MapScreen() {
             setRouteCoordinates([]);
             setTotalDistance(0);
             setDuration(0);
+            setGpsUpdateCount(0);
             totalDistanceRef.current = 0;
             lastPointRef.current = null;
           },
@@ -246,7 +320,7 @@ export default function MapScreen() {
     if (acc <= 15) return `Rất tốt (±${acc.toFixed(0)}m)`;
     if (acc <= 30) return `Tốt (±${acc.toFixed(0)}m)`;
     if (acc <= 45) return `Trung bình (±${acc.toFixed(0)}m)`;
-    return `Yếu (±${acc.toFixed(0)}m - Cần ra không gian thoáng)`;
+    return `Yếu (±${acc.toFixed(0)}m)`;
   };
 
   if (loading) {
@@ -266,6 +340,8 @@ export default function MapScreen() {
     latitudeDelta: 0.005,
     longitudeDelta: 0.005,
   };
+
+  const isPowerSaving = gpsMode === 'BALANCED_POWER';
 
   return (
     <View style={styles.container}>
@@ -319,32 +395,48 @@ export default function MapScreen() {
         />
       </MapView>
 
-      {/* 🟢 TOP BADGE: TRẠNG THÁI GEOFENCE UIT */}
-      <View style={styles.geofenceBadge}>
-        <View style={[styles.badgeDot, { backgroundColor: isInGeofence ? '#28A745' : '#6C757D' }]} />
-        <Text style={styles.badgeText}>
-          {isInGeofence ? '🟢 Đang ở trong khuôn viên UIT' : '⚪ Ngoài khuôn viên UIT'}
-          {distanceToUit !== null && ` (${distanceToUit}m)`}
-        </Text>
+      {/* 🟢 TOP OVERLAYS: GEOFENCE BADGE & NÚT ĐỔI CHẾ ĐỘ PIN */}
+      <View style={styles.topOverlayContainer}>
+        <View style={styles.geofenceBadge}>
+          <View style={[styles.badgeDot, { backgroundColor: isInGeofence ? '#28A745' : '#6C757D' }]} />
+          <Text style={styles.badgeText}>
+            {isInGeofence ? '🟢 Đang ở trong khuôn viên UIT' : '⚪ Ngoài khuôn viên UIT'}
+            {distanceToUit !== null && ` (${distanceToUit}m)`}
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          style={[
+            styles.batteryToggleBtn,
+            isPowerSaving ? styles.batteryModeSaving : styles.batteryModeHigh,
+          ]}
+          onPress={handleToggleBatteryMode}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.batteryToggleText}>
+            {isPowerSaving
+              ? '🔋 Chế độ: Tiết kiệm pin (5s / 10m)'
+              : '⚡ Chế độ: Hiệu năng cao (1s / 0m)'}
+          </Text>
+        </TouchableOpacity>
       </View>
 
       {/* 📊 BOTTOM DASHBOARD: THỐNG KÊ FITNESS THỜI GIAN THỰC */}
       <View style={styles.dashboardCard}>
-        {/* Dải thông tin chẩn đoán GPS trực tiếp (GPS Diagnostics) */}
+        {/* Dải thông tin chẩn đoán GPS & Thống kê Benchmark cho TV4 */}
         <View style={styles.diagnosticsRow}>
           <Text style={styles.diagnosticsText}>
             🛰️ GPS: <Text style={{ fontWeight: 'bold' }}>{getGpsQualityText()}</Text>
           </Text>
           <Text style={styles.diagnosticsText}>
-            📍 Điểm ghi: <Text style={{ fontWeight: 'bold' }}>{routeCoordinates.length}</Text>
+            📦 Gói: <Text style={{ fontWeight: 'bold' }}>{gpsUpdateCount}</Text> | 📍 Điểm:{' '}
+            <Text style={{ fontWeight: 'bold' }}>{routeCoordinates.length}</Text>
           </Text>
         </View>
 
         {/* Hàng 1: Quãng đường chính */}
         <View style={styles.mainMetricRow}>
-          <Text style={styles.mainMetricValue}>
-            {(totalDistance / 1000).toFixed(2)}
-          </Text>
+          <Text style={styles.mainMetricValue}>{(totalDistance / 1000).toFixed(2)}</Text>
           <Text style={styles.mainMetricUnit}>KM ({Math.round(totalDistance)}m)</Text>
         </View>
 
@@ -376,26 +468,17 @@ export default function MapScreen() {
         {/* Hàng 3: Cụm nút điều khiển */}
         <View style={styles.controlsRow}>
           {trackingStatus === 'IDLE' && (
-            <TouchableOpacity
-              style={[styles.btn, styles.btnStart]}
-              onPress={handleStart}
-            >
+            <TouchableOpacity style={[styles.btn, styles.btnStart]} onPress={handleStart}>
               <Text style={styles.btnText}>▶ BẮT ĐẦU CHẠY</Text>
             </TouchableOpacity>
           )}
 
           {trackingStatus === 'RECORDING' && (
             <View style={styles.actionButtonGroup}>
-              <TouchableOpacity
-                style={[styles.btn, styles.btnPause]}
-                onPress={handlePause}
-              >
+              <TouchableOpacity style={[styles.btn, styles.btnPause]} onPress={handlePause}>
                 <Text style={styles.btnText}>⏸ TẠM DỪNG</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.btn, styles.btnFinish]}
-                onPress={handleFinish}
-              >
+              <TouchableOpacity style={[styles.btn, styles.btnFinish]} onPress={handleFinish}>
                 <Text style={styles.btnText}>⏹ KẾT THÚC</Text>
               </TouchableOpacity>
             </View>
@@ -403,16 +486,10 @@ export default function MapScreen() {
 
           {trackingStatus === 'PAUSED' && (
             <View style={styles.actionButtonGroup}>
-              <TouchableOpacity
-                style={[styles.btn, styles.btnResume]}
-                onPress={handleResume}
-              >
+              <TouchableOpacity style={[styles.btn, styles.btnResume]} onPress={handleResume}>
                 <Text style={styles.btnText}>▶ TIẾP TỤC</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.btn, styles.btnFinish]}
-                onPress={handleFinish}
-              >
+              <TouchableOpacity style={[styles.btn, styles.btnFinish]} onPress={handleFinish}>
                 <Text style={styles.btnText}>⏹ KẾT THÚC</Text>
               </TouchableOpacity>
             </View>
@@ -436,10 +513,13 @@ const styles = StyleSheet.create({
   map: {
     flex: 1,
   },
-  geofenceBadge: {
+  topOverlayContainer: {
     position: 'absolute',
-    top: 50,
+    top: 48,
     alignSelf: 'center',
+    alignItems: 'center',
+  },
+  geofenceBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.95)',
@@ -451,6 +531,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.15,
     shadowRadius: 4,
     elevation: 4,
+    marginBottom: 8,
   },
   badgeDot: {
     width: 10,
@@ -462,6 +543,27 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#333',
+  },
+  batteryToggleBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 18,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  batteryModeHigh: {
+    backgroundColor: '#E67E22',
+  },
+  batteryModeSaving: {
+    backgroundColor: '#27AE60',
+  },
+  batteryToggleText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
   dashboardCard: {
     position: 'absolute',
