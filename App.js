@@ -1,6 +1,8 @@
+import './src/polyfill';
+import './src/modules/background/backgroundTask';
 import React from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View, SafeAreaView } from 'react-native';
+import { StyleSheet, SafeAreaView } from 'react-native';
 import MapScreen from './src/modules/gps/MapScreen';
 
 export default function App() {

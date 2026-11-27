@@ -1,6 +1,5 @@
-
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 // Cho phép hiển thị thông báo khi ứng dụng đang mở
 Notifications.setNotificationHandler({
@@ -12,42 +11,45 @@ Notifications.setNotificationHandler({
   }),
 });
 
-// Hàm gửi thông báo nội bộ (hỗ trợ tùy chỉnh tiêu đề và nội dung)
-export async function sendLocalNotification(customContent = {}) {
-  // Tạo kênh thông báo trên Android
+/**
+ * Đảm bảo kênh thông báo và quyền hiển thị thông báo trên thiết bị.
+ * Khi gọi từ Background Task (AppState !== 'active'), không bật popup xin quyền.
+ */
+export async function ensureNotificationPermission({ canPrompt = true } = {}) {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('default', {
-      name: 'Thông báo',
+      name: 'Thông báo Geofence & Fitness',
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 150, 250],
       sound: 'default',
     });
   }
 
-  // Kiểm tra quyền thông báo
-  const currentPermission =
-    await Notifications.getPermissionsAsync();
-
+  const currentPermission = await Notifications.getPermissionsAsync();
   let finalStatus = currentPermission.status;
 
-  // Nếu chưa được cấp quyền thì xin quyền
-  if (finalStatus !== 'granted') {
-    const permission =
-      await Notifications.requestPermissionsAsync();
-
+  if (finalStatus !== 'granted' && canPrompt && AppState.currentState === 'active') {
+    const permission = await Notifications.requestPermissionsAsync();
     finalStatus = permission.status;
   }
 
-  // Nếu người dùng từ chối quyền
-  if (finalStatus !== 'granted') {
+  return finalStatus === 'granted';
+}
+
+// Hàm gửi thông báo nội bộ (hoạt động an toàn cả khi Foreground lẫn Background)
+export async function sendLocalNotification(customContent = {}) {
+  const { canPrompt = AppState.currentState === 'active', ...notificationPayload } =
+    customContent;
+
+  const granted = await ensureNotificationPermission({ canPrompt });
+  if (!granted) {
     throw new Error('Bạn chưa cấp quyền thông báo!');
   }
 
-  // Gửi thông báo ngay lập tức
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: customContent.title || 'Fitness Tracker',
-      body: customContent.body || 'Bạn đã kích hoạt thông báo thành công!',
+      title: notificationPayload.title || 'Fitness Tracker',
+      body: notificationPayload.body || 'Bạn đã kích hoạt thông báo thành công!',
       sound: 'default',
     },
     trigger: null,

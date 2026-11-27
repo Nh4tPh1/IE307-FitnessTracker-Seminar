@@ -13,6 +13,7 @@
     },
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.uit.ie307.fitnesstrackerseminar",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Ứng dụng cần quyền vị trí để theo dõi lộ trình tập luyện của bạn.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Ứng dụng cần quyền vị trí nền để kích hoạt vùng Geofence ngay cả khi tắt màn hình.",
@@ -20,8 +21,11 @@
       }
     },
     "android": {
+      "package": "com.uit.ie307.fitnesstrackerseminar",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png",
         "backgroundColor": "#ffffff"
       },
       "permissions": [
@@ -29,8 +33,31 @@
         "ACCESS_FINE_LOCATION",
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_LOCATION"
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS"
       ]
-    }
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Ứng dụng cần quyền vị trí để theo dõi lộ trình tập luyện của bạn.",
+          "locationAlwaysAndWhenInUsePermission": "Ứng dụng cần quyền vị trí nền để kích hoạt vùng Geofence ngay cả khi tắt màn hình.",
+          "locationAlwaysPermission": "Ứng dụng cần quyền vị trí nền để kích hoạt vùng Geofence ngay cả khi tắt màn hình.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#0066CC",
+          "defaultChannel": "default"
+        }
+      ],
+      "expo-sharing"
+    ]
   }
 }
