@@ -3,6 +3,7 @@ const path = require('path');
 const vm = require('vm');
 
 const PROJECT_DIR = path.resolve(__dirname, '..');
+const ts = require(path.join(PROJECT_DIR, 'node_modules/typescript'));
 const babel = require(path.join(PROJECT_DIR, 'node_modules/@babel/core'));
 const transformModulesCommonJs = require(path.join(
   PROJECT_DIR,
@@ -103,11 +104,8 @@ function createModuleLoader() {
   const mocks = createNativeMocks(mockAppState);
 
   function loadModule(filePath) {
-    const resolved = fs.existsSync(filePath)
-      ? filePath
-      : fs.existsSync(`${filePath}.js`)
-      ? `${filePath}.js`
-      : null;
+    const candidates = [filePath, `${filePath}.ts`, `${filePath}.tsx`, `${filePath}.js`, `${filePath}.json`];
+    const resolved = candidates.find((p) => fs.existsSync(p) && fs.statSync(p).isFile()) ?? null;
 
     if (!resolved) {
       throw new Error(`Cannot resolve module: ${filePath}`);
@@ -115,14 +113,31 @@ function createModuleLoader() {
     const norm = path.resolve(resolved);
     if (cache.has(norm)) return cache.get(norm).exports;
 
+    const src = fs.readFileSync(norm, 'utf8');
+    if (norm.endsWith('.json')) {
+      const parsed = JSON.parse(src);
+      cache.set(norm, { exports: parsed });
+      return parsed;
+    }
+
     const mod = { exports: {} };
     cache.set(norm, mod);
 
-    const src = fs.readFileSync(norm, 'utf8');
-    const transformed = babel.transformSync(src, {
-      filename: norm,
-      plugins: [transformModulesCommonJs],
-    });
+    const code =
+      norm.endsWith('.ts') || norm.endsWith('.tsx')
+        ? ts.transpileModule(src, {
+            fileName: norm,
+            compilerOptions: {
+              module: ts.ModuleKind.CommonJS,
+              target: ts.ScriptTarget.ES2020,
+              esModuleInterop: true,
+              resolveJsonModule: true,
+            },
+          }).outputText
+        : babel.transformSync(src, {
+            filename: norm,
+            plugins: [transformModulesCommonJs],
+          }).code;
 
     const localRequire = (req) => {
       if (mocks[req]) return mocks[req];
@@ -133,7 +148,7 @@ function createModuleLoader() {
     };
 
     const fn = new vm.Script(
-      `(function(exports, require, module, __filename, __dirname) {\n${transformed.code}\n})`
+      `(function(exports, require, module, __filename, __dirname) {\n${code}\n})`
     );
     fn.runInThisContext()(mod.exports, localRequire, mod, norm, path.dirname(norm));
     return mod.exports;
@@ -424,6 +439,143 @@ async function runTests() {
   assert(
     fs.existsSync(path.join(PROJECT_DIR, 'src/modules/benchmark/gpx/bieu_do.png')),
     'Regenerated bieu_do.png exists in benchmark/gpx'
+  );
+
+  console.log('\n🏃 TEST GROUP 6: Final Project Week 1 Foundation (MET, i18n, Security, Schemas, Build Config)');
+
+  const {
+    calculateCalories,
+    calculatePaceSecPerKm,
+    calculateSpeedKmh,
+    formatDurationClock,
+    formatPace,
+  } = load(path.join(PROJECT_DIR, 'src/services/fitnessCalculator.ts'));
+
+  assert(
+    calculateCalories({ activityType: 'RUN', weightKg: 70, durationSec: 1800 }) === 343,
+    'MET calorie calculation: RUN 9.8 * 70kg * 0.5h = 343 kcal'
+  );
+  assert(
+    calculateCalories({ activityType: 'WALK', weightKg: 60, durationSec: 3600 }) === 210,
+    'MET calorie calculation: WALK 3.5 * 60kg * 1h = 210 kcal'
+  );
+  assert(calculatePaceSecPerKm(5000, 1500) === 300, 'Average pace 5km in 25min = 300s/km');
+  assert(calculatePaceSecPerKm(5, 30) === null, 'Pace returns null for < 10m distance');
+  assert(calculateSpeedKmh(10000, 3600) === 10, 'Average speed 10km in 1h = 10 km/h');
+  assert(formatDurationClock(3665) === '1:01:05', 'formatDurationClock formats H:MM:SS cleanly');
+  assert(formatPace(300) === "5'00\"/km", 'formatPace formats M\'SS"/km');
+
+  const { scrubText } = load(path.join(PROJECT_DIR, 'src/services/monitoring/sentry.ts'));
+  const scrubbed = scrubText(
+    'User phi@uit.edu.vn failed with Bearer abc.def-123 and password=mySecretValue'
+  );
+  assert(
+    !scrubbed.includes('phi@uit.edu.vn') &&
+      !scrubbed.includes('abc.def-123') &&
+      !scrubbed.includes('mySecretValue') &&
+      scrubbed.includes('[email]') &&
+      scrubbed.includes('[redacted]'),
+    'scrubText redacts emails, Bearer tokens, and secrets before logging/Sentry'
+  );
+
+  const { RequestRaceGuard } = load(path.join(PROJECT_DIR, 'src/services/api/fetchClient.ts'));
+  const guard = new RequestRaceGuard();
+  const req1 = guard.start();
+  const req2 = guard.start();
+  assert(
+    req1.signal.aborted === true &&
+      !guard.isCurrent(req1.generation) &&
+      req2.signal.aborted === false &&
+      guard.isCurrent(req2.generation),
+    'RequestRaceGuard aborts older in-flight signal and invalidates stale generation'
+  );
+
+  const { translate } = load(path.join(PROJECT_DIR, 'src/locales/i18n.ts'));
+  assert(
+    translate('vi', 'tabs.home') === 'Trang chủ' && translate('en', 'tabs.home') === 'Home',
+    'i18n translate resolves VI and EN keys properly'
+  );
+
+  const { loginSchema, registerSchema } = load(
+    path.join(PROJECT_DIR, 'src/screens/auth/authSchemas.ts')
+  );
+  assert(
+    loginSchema.safeParse({ email: 'bad-email', password: '123' }).success === false &&
+      loginSchema.safeParse({ email: 'user@uit.edu.vn', password: 'secret123' }).success === true,
+    'Zod loginSchema validates email format and >= 6 char password'
+  );
+  assert(
+    registerSchema.safeParse({
+      displayName: 'Nhat Phi',
+      email: 'phi@uit.edu.vn',
+      password: 'password1',
+      confirmPassword: 'password2',
+      weightKg: '65',
+      heightCm: '170',
+      weeklyGoalKm: '20',
+    }).success === false,
+    'Zod registerSchema cross-field validation rejects mismatched passwords'
+  );
+
+  const easJson = JSON.parse(fs.readFileSync(path.join(PROJECT_DIR, 'eas.json'), 'utf8'));
+  assert(
+    appJson.expo.scheme === 'fitnesstracker' &&
+      easJson.build.preview.android.buildType === 'apk' &&
+      easJson.build.production.android.buildType === 'app-bundle',
+    'app.json sets deep link scheme & eas.json configures both .apk (preview) and .aab (production)'
+  );
+
+  const {
+    buildCircleFeatureCollection,
+    buildRouteFeatureCollection,
+    calculateBoundsFromSegments,
+  } = load(path.join(PROJECT_DIR, 'src/components/mapGeoJson.ts'));
+
+  const circleFc = buildCircleFeatureCollection(10.87, 106.8031, 150, 'UIT', 32);
+  assert(
+    circleFc.features.length === 1 &&
+      circleFc.features[0].geometry.type === 'Polygon' &&
+      circleFc.features[0].geometry.coordinates[0].length === 33 &&
+      circleFc.features[0].geometry.coordinates[0][0][0] ===
+        circleFc.features[0].geometry.coordinates[0][32][0],
+    'mapGeoJson builds closed GeoJSON circle Polygon for Geofence rendering'
+  );
+
+  const routeFc = buildRouteFeatureCollection([
+    [{ latitude: 10.87, longitude: 106.803 }],
+    [
+      { latitude: 10.87, longitude: 106.803 },
+      { latitude: 10.871, longitude: 106.804 },
+    ],
+  ]);
+  assert(
+    routeFc.features.length === 1 &&
+      routeFc.features[0].geometry.coordinates[0][0] === 106.803 &&
+      routeFc.features[0].geometry.coordinates[0][1] === 10.87,
+    'mapGeoJson converts routeSegments to [lng, lat] LineStrings and skips 1-point segments'
+  );
+
+  const bounds = calculateBoundsFromSegments([
+    [
+      { latitude: 10.87, longitude: 106.803 },
+      { latitude: 10.872, longitude: 106.806 },
+    ],
+  ]);
+  assert(
+    Array.isArray(bounds) &&
+      bounds[0] === 106.803 &&
+      bounds[1] === 10.87 &&
+      bounds[2] === 106.806 &&
+      bounds[3] === 10.872,
+    'mapGeoJson computes [west, south, east, north] bounds for camera fitRoute'
+  );
+
+  assert(
+    Boolean(pkg.dependencies['@maplibre/maplibre-react-native']) &&
+      Boolean(pkg.dependencies['expo-dev-client']) &&
+      !pkg.dependencies['react-native-maps'] &&
+      appJson.expo.plugins.some((p) => (Array.isArray(p) ? p[0] : p) === '@maplibre/maplibre-react-native'),
+    'MapLibre + expo-dev-client installed and registered in app.json (no Google Maps billing dependency)'
   );
 
   console.log('\n====================================================');

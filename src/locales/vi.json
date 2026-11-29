@@ -1,0 +1,97 @@
+{
+  "common": {
+    "appName": "Fitness Tracker",
+    "loading": "Đang tải...",
+    "retry": "Thử lại",
+    "cancel": "Hủy",
+    "save": "Lưu thay đổi",
+    "confirm": "Xác nhận",
+    "offlineBanner": "Đang ngoại tuyến — dữ liệu lưu cục bộ an toàn",
+    "back": "Quay lại",
+    "errorTitle": "Đã xảy ra sự cố",
+    "errorFallback": "Màn hình gặp lỗi tạm thời. Dữ liệu buổi tập của bạn vẫn an toàn.",
+    "resetScreen": "Khôi phục màn hình"
+  },
+  "tabs": {
+    "home": "Trang chủ",
+    "tracking": "Theo dõi",
+    "history": "Lịch sử",
+    "profile": "Hồ sơ"
+  },
+  "auth": {
+    "loginTitle": "Đăng nhập Fitness Tracker",
+    "loginSubtitle": "Theo dõi tập luyện GPS & Geofencing thông minh",
+    "registerTitle": "Tạo tài khoản mới",
+    "registerSubtitle": "Thiết lập hồ sơ thể chất để tính Calo chuẩn xác",
+    "email": "Email",
+    "emailPlaceholder": "vd: 24521326@gm.uit.edu.vn",
+    "password": "Mật khẩu",
+    "passwordPlaceholder": "Tối thiểu 6 ký tự",
+    "confirmPassword": "Nhập lại mật khẩu",
+    "displayName": "Họ và tên",
+    "displayNamePlaceholder": "vd: Võ Nguyễn Nhật Phi",
+    "weightKg": "Cân nặng (kg)",
+    "heightCm": "Chiều cao (cm)",
+    "weeklyGoalKm": "Mục tiêu tuần (km)",
+    "signIn": "Đăng nhập",
+    "signUp": "Đăng ký",
+    "demoSignIn": "Dùng nhanh tài khoản Offline (Demo)",
+    "noAccount": "Chưa có tài khoản? Đăng ký ngay",
+    "hasAccount": "Đã có tài khoản? Đăng nhập",
+    "offlineNote": "Hỗ trợ đăng nhập ngoại tuyến & tự đồng bộ khi có mạng.",
+    "errors": {
+      "emailInvalid": "Email không đúng định dạng",
+      "passwordMin": "Mật khẩu phải có ít nhất 6 ký tự",
+      "passwordMismatch": "Mật khẩu nhập lại không khớp",
+      "nameMin": "Vui lòng nhập họ tên (ít nhất 2 ký tự)",
+      "weightRange": "Cân nặng hợp lệ từ 25 đến 250 kg",
+      "heightRange": "Chiều cao hợp lệ từ 100 đến 240 cm",
+      "goalRange": "Mục tiêu tuần từ 1 đến 300 km"
+    }
+  },
+  "home": {
+    "greetingMorning": "Chào buổi sáng",
+    "greetingAfternoon": "Chào buổi chiều",
+    "greetingEvening": "Chào buổi tối",
+    "weeklyGoal": "Mục tiêu tuần",
+    "todayStats": "Hoạt động hôm nay",
+    "distance": "Quãng đường",
+    "calories": "Calo tiêu thụ",
+    "duration": "Thời gian",
+    "sessions": "Buổi tập",
+    "quickStart": "Bắt đầu nhanh",
+    "recentGeofences": "Sự kiện Geofence gần đây",
+    "noEvents": "Chưa có sự kiện vào/ra vùng địa lý nào.",
+    "openTracking": "Mở bản đồ GPS"
+  },
+  "tracking": {
+    "activityWalk": "Đi bộ",
+    "activityRun": "Chạy bộ",
+    "activityBike": "Đạp xe",
+    "unsavedWarningTitle": "Đang ghi lộ trình GPS",
+    "unsavedWarningBody": "Bạn đang có buổi tập chưa kết thúc. Bạn có chắc muốn rời khỏi màn hình này?"
+  },
+  "history": {
+    "title": "Lịch sử tập luyện",
+    "emptyTitle": "Chưa có buổi tập nào",
+    "emptySubtitle": "Hãy sang tab Theo dõi để bắt đầu hành trình đầu tiên!",
+    "synced": "Đã đồng bộ",
+    "localOnly": "Lưu cục bộ",
+    "pullToRefresh": "Kéo xuống để làm mới"
+  },
+  "profile": {
+    "title": "Hồ sơ & Cài đặt",
+    "metrics": "Chỉ số cơ thể",
+    "weight": "Cân nặng",
+    "height": "Chiều cao",
+    "goal": "Mục tiêu tuần",
+    "language": "Ngôn ngữ hiển thị",
+    "langVi": "Tiếng Việt",
+    "langEn": "English",
+    "cloudMode": "Trạng thái Cloud",
+    "cloudConnected": "Supabase Cloud sẵn sàng",
+    "cloudOfflineOnly": "Chế độ Offline cục bộ (chưa cấu hình .env)",
+    "signOut": "Đăng xuất",
+    "signOutConfirm": "Đăng xuất sẽ xóa dữ liệu phiên cục bộ khỏi thiết bị. Tiếp tục?"
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "common": {
+    "appName": "Fitness Tracker",
+    "loading": "Loading...",
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "save": "Save changes",
+    "confirm": "Confirm",
+    "offlineBanner": "Offline mode — workouts saved locally",
+    "back": "Back",
+    "errorTitle": "Something went wrong",
+    "errorFallback": "This screen encountered an unexpected error. Your workout data is safe.",
+    "resetScreen": "Reset screen"
+  },
+  "tabs": {
+    "home": "Home",
+    "tracking": "Track",
+    "history": "History",
+    "profile": "Profile"
+  },
+  "auth": {
+    "loginTitle": "Sign in to Fitness Tracker",
+    "loginSubtitle": "Context-aware GPS workout & Geofencing tracker",
+    "registerTitle": "Create your account",
+    "registerSubtitle": "Set body metrics for accurate calorie calculation",
+    "email": "Email",
+    "emailPlaceholder": "e.g. 24521326@gm.uit.edu.vn",
+    "password": "Password",
+    "passwordPlaceholder": "At least 6 characters",
+    "confirmPassword": "Confirm password",
+    "displayName": "Full name",
+    "displayNamePlaceholder": "e.g. Vo Nguyen Nhat Phi",
+    "weightKg": "Weight (kg)",
+    "heightCm": "Height (cm)",
+    "weeklyGoalKm": "Weekly goal (km)",
+    "signIn": "Sign in",
+    "signUp": "Create account",
+    "demoSignIn": "Quick Offline Demo Account",
+    "noAccount": "Don't have an account? Sign up",
+    "hasAccount": "Already have an account? Sign in",
+    "offlineNote": "Supports offline sign-in and background sync when online.",
+    "errors": {
+      "emailInvalid": "Please enter a valid email address",
+      "passwordMin": "Password must be at least 6 characters",
+      "passwordMismatch": "Passwords do not match",
+      "nameMin": "Full name must be at least 2 characters",
+      "weightRange": "Weight must be between 25 and 250 kg",
+      "heightRange": "Height must be between 100 and 240 cm",
+      "goalRange": "Weekly goal must be between 1 and 300 km"
+    }
+  },
+  "home": {
+    "greetingMorning": "Good morning",
+    "greetingAfternoon": "Good afternoon",
+    "greetingEvening": "Good evening",
+    "weeklyGoal": "Weekly goal",
+    "todayStats": "Today's activity",
+    "distance": "Distance",
+    "calories": "Calories",
+    "duration": "Duration",
+    "sessions": "Workouts",
+    "quickStart": "Quick start",
+    "recentGeofences": "Recent Geofence events",
+    "noEvents": "No geofence entry/exit events recorded yet.",
+    "openTracking": "Open GPS Tracker"
+  },
+  "tracking": {
+    "activityWalk": "Walking",
+    "activityRun": "Running",
+    "activityBike": "Cycling",
+    "unsavedWarningTitle": "Active GPS Recording",
+    "unsavedWarningBody": "You have an active tracking session. Are you sure you want to leave?"
+  },
+  "history": {
+    "title": "Workout History",
+    "emptyTitle": "No workouts yet",
+    "emptySubtitle": "Head over to the Track tab to start your first route!",
+    "synced": "Synced",
+    "localOnly": "Local only",
+    "pullToRefresh": "Pull to refresh"
+  },
+  "profile": {
+    "title": "Profile & Settings",
+    "metrics": "Body Metrics",
+    "weight": "Weight",
+    "height": "Height",
+    "goal": "Weekly Goal",
+    "language": "Language",
+    "langVi": "Tiếng Việt",
+    "langEn": "English",
+    "cloudMode": "Cloud Sync",
+    "cloudConnected": "Supabase Cloud configured",
+    "cloudOfflineOnly": "Offline-only mode (.env not configured)",
+    "signOut": "Sign out",
+    "signOutConfirm": "Signing out will clear local session data from this device. Continue?"
+  }
+}

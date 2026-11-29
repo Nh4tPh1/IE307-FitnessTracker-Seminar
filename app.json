@@ -2,22 +2,21 @@
   "expo": {
     "name": "FitnessTrackerSeminar",
     "slug": "fitness-tracker-seminar",
+    "scheme": "fitnesstracker",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.uit.ie307.fitnesstrackerseminar",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Ứng dụng cần quyền vị trí để theo dõi lộ trình tập luyện của bạn.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Ứng dụng cần quyền vị trí nền để kích hoạt vùng Geofence ngay cả khi tắt màn hình.",
-        "UIBackgroundModes": ["location", "fetch"]
+        "UIBackgroundModes": [
+          "location",
+          "fetch"
+        ]
       }
     },
     "android": {
@@ -34,7 +33,14 @@
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_LOCATION",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
     "plugins": [
@@ -57,7 +63,27 @@
           "defaultChannel": "default"
         }
       ],
-      "expo-sharing"
-    ]
+      "expo-sharing",
+      "expo-sqlite",
+      "expo-secure-store",
+      "@sentry/react-native",
+      "@maplibre/maplibre-react-native",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff"
+        }
+      ],
+      "expo-status-bar"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "4251a780-f7d3-4822-add8-5f06e4976b4d"
+      }
+    },
+    "owner": "nh4tph1s-team"
   }
 }

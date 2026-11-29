@@ -11,7 +11,7 @@ import {
   SafeAreaView,
   AppState,
 } from 'react-native';
-import MapView, { Marker, Circle, Polyline } from 'react-native-maps';
+import FitnessMapView from '../../components/FitnessMapView';
 import { getCurrentLocation, startWatchingLocation } from './LocationService';
 import { UIT_GEOFENCE } from '../../config/geofenceConfig';
 import { calculateDistance } from '../geofencing/geoFenceHelper';
@@ -236,16 +236,8 @@ export default function MapScreen() {
       appendPointToCurrentSegment(newPoint);
       metricsLogger.recordPlottedPoint();
 
-      if (mapRef.current) {
-        mapRef.current.animateToRegion(
-          {
-            latitude: currentLat,
-            longitude: currentLng,
-            latitudeDelta: 0.003,
-            longitudeDelta: 0.003,
-          },
-          800
-        );
+      if (mapRef.current?.focusPoint) {
+        mapRef.current.focusPoint(currentLat, currentLng, 16.5, 800);
       }
     }
   };
@@ -318,16 +310,8 @@ export default function MapScreen() {
 
   // Định vị lại camera bản đồ về vị trí hiện tại của người dùng
   const handleRecenter = () => {
-    if (currentCoords && mapRef.current) {
-      mapRef.current.animateToRegion(
-        {
-          latitude: currentCoords.latitude,
-          longitude: currentCoords.longitude,
-          latitudeDelta: 0.005,
-          longitudeDelta: 0.005,
-        },
-        600
-      );
+    if (currentCoords && mapRef.current?.focusPoint) {
+      mapRef.current.focusPoint(currentCoords.latitude, currentCoords.longitude, 16, 600);
     } else {
       Alert.alert('Thông báo', 'Đang cập nhật tín hiệu GPS, vui lòng đợi trong giây lát...');
     }
@@ -491,69 +475,25 @@ export default function MapScreen() {
 
   return (
     <View style={styles.container}>
-      {/* 🗺️ BẢN ĐỒ VÀ CÁC LỚP RENDER */}
-      <MapView
+      {/* 🗺️ BẢN ĐỒ MAPLIBRE NATIVE (OPENFREEMAP VECTOR) VÀ CÁC LỚP RENDER */}
+      <FitnessMapView
         ref={mapRef}
-        style={styles.map}
-        initialRegion={initialRegion}
+        initialCenter={initialRegion}
+        routeSegments={routeSegments}
+        startCoord={startCoord}
+        geofences={[
+          {
+            id: UIT_GEOFENCE.id,
+            name: UIT_GEOFENCE.name,
+            latitude: UIT_GEOFENCE.latitude,
+            longitude: UIT_GEOFENCE.longitude,
+            radius: UIT_GEOFENCE.radius,
+            hysteresisMeters: UIT_GEOFENCE.hysteresisMeters,
+            activeInside: isInGeofence,
+          },
+        ]}
         showsUserLocation={true}
-        showsMyLocationButton={true}
-        showsCompass={true}
-      >
-        {/* Lớp 1: Vẽ lộ trình theo từng đoạn Polyline (tránh nối đường thẳng qua lúc Pause) */}
-        {routeSegments.map(
-          (segment, index) =>
-            segment.length > 1 && (
-              <Polyline
-                key={`seg-${index}`}
-                coordinates={segment}
-                strokeColor="#0066CC"
-                strokeWidth={5}
-                lineCap="round"
-                lineJoin="round"
-              />
-            )
-        )}
-
-        {/* Lớp 2: Marker điểm xuất phát */}
-        {startCoord && (
-          <Marker
-            coordinate={startCoord}
-            title="Điểm xuất phát"
-            pinColor="green"
-          />
-        )}
-
-        {/* Lớp 3: Vùng Geofence UIT & Vùng đệm Hysteresis */}
-        <Circle
-          center={{
-            latitude: UIT_GEOFENCE.latitude,
-            longitude: UIT_GEOFENCE.longitude,
-          }}
-          radius={UIT_GEOFENCE.radius + UIT_GEOFENCE.hysteresisMeters}
-          strokeColor="rgba(108, 117, 125, 0.35)"
-          fillColor="rgba(108, 117, 125, 0.04)"
-        />
-
-        <Circle
-          center={{
-            latitude: UIT_GEOFENCE.latitude,
-            longitude: UIT_GEOFENCE.longitude,
-          }}
-          radius={UIT_GEOFENCE.radius}
-          strokeColor={isInGeofence ? 'rgba(40, 167, 69, 0.9)' : 'rgba(0, 102, 204, 0.7)'}
-          fillColor={isInGeofence ? 'rgba(40, 167, 69, 0.25)' : 'rgba(0, 102, 204, 0.15)'}
-        />
-
-        <Marker
-          coordinate={{
-            latitude: UIT_GEOFENCE.latitude,
-            longitude: UIT_GEOFENCE.longitude,
-          }}
-          title={UIT_GEOFENCE.name}
-          description={`Bán kính: ${UIT_GEOFENCE.radius}m (Hysteresis +${UIT_GEOFENCE.hysteresisMeters}m)`}
-        />
-      </MapView>
+      />
 
       {/* 🟢 TOP OVERLAYS: GEOFENCE BADGE, CHẾ ĐỘ PIN & NÚT DIAGNOSTICS */}
       <View style={styles.topOverlayContainer}>
