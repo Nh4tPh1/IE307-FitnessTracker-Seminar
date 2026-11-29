@@ -132,21 +132,25 @@ npx expo-doctor       # Kiểm tra tương thích cấu hình & gói Expo SDK 58
 
 * **`seminar`** (`54aacd7`): Nhánh đóng băng code Seminar — **tuyệt đối không commit thêm**.
 * **`main`**: Nhánh tích hợp chính của Đồ án cuối kỳ — luôn giữ xanh `tsc --noEmit` + `npm test`.
-* **5 nhánh `feature/*` cũ của Seminar**: Giữ nguyên làm lịch sử đóng góp Seminar (hoặc bỏ qua khi tạo nhánh mới).
-* **Nhánh mới cho Đồ án cuối kỳ:** Mỗi thành viên tách nhánh từ `main` với tiền tố **`feat/<ten-viec>`** (hoặc `fix/<ten-loi>`), xong việc tạo **Pull Request (PR)** về `main` để Lead review và merge. Không bao giờ commit file `.env`, `.apk`, `.aab` lên nhánh code.
+* **5 nhánh `feature/*` cũ của Seminar**: Giữ nguyên làm lịch sử đóng góp Seminar (không code đồ án mới lên các nhánh này).
+* **4 nhánh Đồ án Tuần 1 (đã được Lead tạo sẵn từ `main` trên GitHub):** Mỗi thành viên chỉ việc kéo về và chuyển sang nhánh được phân công, làm xong mở **Pull Request (PR)** về `main` để Lead review và merge. Không bao giờ commit file `.env`, `.apk`, `.aab` lên git.
+
+```powershell
+# Lệnh dành cho từng thành viên sau khi clone / pull main:
+git fetch origin
+git checkout <ten-nhanh-duoc-phan-cong>
+```
 
 ---
 
-## 📋 5. Phân công công việc Tuần 1 (Ngày 1–7)
+## 📋 5. Phân công công việc & Nhánh Git Tuần 1 (Ngày 1–7)
 
-*(Sau khi Lead push bộ khung Tuần 1 hiện tại lên `origin/main`, cả nhóm `git pull origin main` và tách nhánh thực hiện phần việc dưới đây):*
-
-| Thành viên | Nhánh tách từ `main` | Nhiệm vụ cụ thể trong Tuần 1 | Kết quả nghiệm thu |
+| Thành viên (Git handle) | Nhánh làm việc cố định | Nhiệm vụ cụ thể trong Tuần 1 | Kết quả nghiệm thu |
 | :--- | :--- | :--- | :--- |
-| **TV1 — Nhật Phi** *(Lead & Architecture)* | `main` / `feat/sentry-verification` | - Push bộ khung Tuần 1 lên `main`; bật Branch Protection cho `seminar` và `main` trên GitHub.<br>- Tạo event lỗi thử có kiểm soát để xác nhận dashboard Sentry nhận đúng report.<br>- Review/merge PR cuối Tuần 1; chốt schema `WorkoutRecord` & `GeofenceRecord` trong `src/services/database/localDb.ts` chuẩn bị cho Tuần 2 ghép vào `MapScreen.js`. | Cả nhóm `pull` về chạy mượt Development Build; Sentry hiển thị event test; `main` sạch và xanh 100%. |
-| **TV2** *(Auth & Supabase Cloud)* | `feat/supabase-auth-schema` | - Xác nhận 4 bảng (`profiles`, `workouts`, `geofences`, `geofence_events`) + Row Level Security (RLS) trên Supabase.<br>- Hoàn thiện lưu/cập nhật bảng `profiles` trên Supabase ngay khi đăng ký (`authService.ts`).<br>- Kiểm thử đầy đủ luồng Đăng ký $\to$ Tắt Wi-Fi mở lại app (Offline Auth) $\to$ Đăng xuất $\to$ Đăng nhập lại. | Đăng ký/đăng nhập lưu thật lên Supabase `profiles`; giữ phiên tốt khi mất mạng; đăng xuất dọn sạch cache. |
-| **TV3** *(SQLite Offline-First & Sync)* | `feat/sqlite-cloud-sync` | - Mở rộng `src/services/database/localDb.ts`: bổ sung CRUD cho `geofences` (thêm/sửa/bật-tắt/xóa), `insertGeofenceEvent`, `softDeleteWorkout` / `restoreWorkout` (phục vụ Tuần 2–3).<br>- Xây dựng `src/services/api/cloudSyncService.ts` dùng **TanStack Query** + `fetchClient.ts` đồng bộ bản ghi `synced = 0 → 1` lên Supabase.<br>- Bổ sung test kiểm tra cách ly dữ liệu giữa các `user_id`. | Đọc/ghi/xóa dữ liệu SQLite ổn định kể cả khi tắt mạng; 2 tài khoản khác nhau không thấy dữ liệu của nhau. |
-| **TV4 — Trí Thiện** *(UI Polish, i18n & EAS)* | `feat/theme-i18n-ui` | - Rà soát và hoàn thiện giao diện `LoginScreen.tsx`, `RegisterScreen.tsx`, `HomeDashboardScreen.tsx`, `WorkoutHistoryScreen.tsx`, `ProfileScreen.tsx` theo `src/theme/tokens.ts`.<br>- Bổ sung đầy đủ key dịch trong `src/locales/vi.json` và `src/locales/en.json`.<br>- Kiểm tra responsive trên các kích thước màn hình Android khác nhau + chạy `npx expo lint` / `npx expo-doctor`. | Đổi `VI ↔ EN` chuẩn mọi text hiển thị; giao diện gọn đẹp không tràn chữ trên màn hình nhỏ. |
+| **TV1 — Nhật Phi** *(`Nh4tPh1` · Lead)* | **`feat/sentry-verification`** | - Đẩy bộ khung Tuần 1 lên `main`, tạo sẵn 4 nhánh Tuần 1 và khóa nhánh `seminar` trên GitHub.<br>- Tạo event lỗi thử có kiểm soát để xác nhận dashboard Sentry nhận đúng report.<br>- Review/merge PR cuối Tuần 1; chốt schema `WorkoutRecord` & `GeofenceRecord` trong `src/services/database/localDb.ts` chuẩn bị cho Tuần 2 ghép vào `MapScreen.js`. | Cả nhóm `checkout` nhánh chạy mượt Development Build; Sentry hiển thị event test; `main` sạch và xanh 100%. |
+| **TV2** *(`FireceSpy` · Auth & Supabase)* | **`feat/supabase-auth-schema`** | - Xác nhận 4 bảng (`profiles`, `workouts`, `geofences`, `geofence_events`) + Row Level Security (RLS) trên Supabase.<br>- Hoàn thiện lưu/cập nhật bảng `profiles` trên Supabase ngay khi đăng ký (`authService.ts`).<br>- Kiểm thử đầy đủ luồng Đăng ký $\to$ Tắt Wi-Fi mở lại app (Offline Auth) $\to$ Đăng xuất $\to$ Đăng nhập lại. | Đăng ký/đăng nhập lưu thật lên Supabase `profiles`; giữ phiên tốt khi mất mạng; đăng xuất dọn sạch cache. |
+| **TV3** *(`Nam Trung` · SQLite & Sync)* | **`feat/sqlite-cloud-sync`** | - Mở rộng `src/services/database/localDb.ts`: bổ sung CRUD cho `geofences` (thêm/sửa/bật-tắt/xóa), `insertGeofenceEvent`, `softDeleteWorkout` / `restoreWorkout` (phục vụ Tuần 2–3).<br>- Xây dựng `src/services/api/cloudSyncService.ts` dùng **TanStack Query** + `fetchClient.ts` đồng bộ bản ghi `synced = 0 → 1` lên Supabase.<br>- Bổ sung test kiểm tra cách ly dữ liệu giữa các `user_id`. | Đọc/ghi/xóa dữ liệu SQLite ổn định kể cả khi tắt mạng; 2 tài khoản khác nhau không thấy dữ liệu của nhau. |
+| **TV4 — Trí Thiện** *(`Tri Thien` · UI & i18n)* | **`feat/theme-i18n-ui`** | - Rà soát và hoàn thiện giao diện `LoginScreen.tsx`, `RegisterScreen.tsx`, `HomeDashboardScreen.tsx`, `WorkoutHistoryScreen.tsx`, `ProfileScreen.tsx` theo `src/theme/tokens.ts`.<br>- Bổ sung đầy đủ key dịch trong `src/locales/vi.json` và `src/locales/en.json`.<br>- Kiểm tra responsive trên các kích thước màn hình Android khác nhau + chạy `npx expo lint` / `npx expo-doctor`. | Đổi `VI ↔ EN` chuẩn mọi text hiển thị; giao diện gọn đẹp không tràn chữ trên màn hình nhỏ. |
 
 ---
 
