@@ -62,7 +62,7 @@ export default function RegisterScreen({ navigation }: Props) {
         weeklyGoalKm: values.weeklyGoalKm,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Registration failed';
+      const message = (error instanceof Error && error.message) || t('auth.errors.registerFailed');
       Alert.alert(t('common.errorTitle'), message);
     }
   };
@@ -237,7 +237,7 @@ export default function RegisterScreen({ navigation }: Props) {
             }}
           >
             {busy ? (
-              <ActivityIndicator color="#FFFFFF" />
+              <ActivityIndicator color={colors.onPrimary} />
             ) : (
               <Text style={styles.primaryButtonText}>{t('auth.signUp')}</Text>
             )}
@@ -309,7 +309,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: spacing.xl,
   },
-  primaryButtonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
+  primaryButtonText: { color: colors.onPrimary, fontWeight: '700', fontSize: 15 },
   linkButton: { marginTop: spacing.lg, alignItems: 'center' },
   linkText: { color: colors.primary, fontWeight: '600', fontSize: 14 },
   disabled: { opacity: 0.6 },

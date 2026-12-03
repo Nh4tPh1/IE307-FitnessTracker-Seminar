@@ -10,7 +10,8 @@
     "back": "Quay lại",
     "errorTitle": "Đã xảy ra sự cố",
     "errorFallback": "Màn hình gặp lỗi tạm thời. Dữ liệu buổi tập của bạn vẫn an toàn.",
-    "resetScreen": "Khôi phục màn hình"
+    "resetScreen": "Khôi phục màn hình",
+    "defaultName": "Vận động viên"
   },
   "tabs": {
     "home": "Trang chủ",
@@ -46,7 +47,10 @@
       "nameMin": "Vui lòng nhập họ tên (ít nhất 2 ký tự)",
       "weightRange": "Cân nặng hợp lệ từ 25 đến 250 kg",
       "heightRange": "Chiều cao hợp lệ từ 100 đến 240 cm",
-      "goalRange": "Mục tiêu tuần từ 1 đến 300 km"
+      "goalRange": "Mục tiêu tuần từ 1 đến 300 km",
+      "invalidCredentials": "Email hoặc mật khẩu không đúng",
+      "loginFailed": "Đăng nhập thất bại, vui lòng thử lại",
+      "registerFailed": "Đăng ký thất bại, vui lòng thử lại"
     }
   },
   "home": {
@@ -62,14 +66,18 @@
     "quickStart": "Bắt đầu nhanh",
     "recentGeofences": "Sự kiện Geofence gần đây",
     "noEvents": "Chưa có sự kiện vào/ra vùng địa lý nào.",
-    "openTracking": "Mở bản đồ GPS"
+    "openTracking": "Mở bản đồ GPS",
+    "eventENTER": "Vào vùng",
+    "eventEXIT": "Rời vùng",
+    "eventDWELL": "Ở trong vùng"
   },
   "tracking": {
     "activityWalk": "Đi bộ",
     "activityRun": "Chạy bộ",
     "activityBike": "Đạp xe",
     "unsavedWarningTitle": "Đang ghi lộ trình GPS",
-    "unsavedWarningBody": "Bạn đang có buổi tập chưa kết thúc. Bạn có chắc muốn rời khỏi màn hình này?"
+    "unsavedWarningBody": "Bạn đang có buổi tập chưa kết thúc. Bạn có chắc muốn rời khỏi màn hình này?",
+    "startPin": "BẮT ĐẦU"
   },
   "history": {
     "title": "Lịch sử tập luyện",

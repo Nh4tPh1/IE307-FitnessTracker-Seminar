@@ -26,7 +26,7 @@ import { colors, radius, spacing, typography } from '../../theme/tokens';
 type Props = BottomTabScreenProps<MainTabParamList, 'Home'>;
 
 export default function HomeDashboardScreen({ navigation }: Props) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const user = useAuthStore((s) => s.user);
   const setActivityType = useTrackingStore((s) => s.setActivityType);
 
@@ -99,16 +99,18 @@ export default function HomeDashboardScreen({ navigation }: Props) {
       ) : null}
 
       <View style={styles.greetingRow}>
-        <View>
+        <View style={styles.greetingText}>
           <Text style={styles.greetingLabel}>{t(greetingKey)},</Text>
-          <Text style={typography.h1}>{user?.displayName ?? 'Runner'}</Text>
+          <Text style={typography.h1} numberOfLines={2}>
+            {user?.displayName ?? t('common.defaultName')}
+          </Text>
         </View>
         <TouchableOpacity
           accessibilityRole="button"
           style={styles.trackShortcut}
           onPress={() => navigation.navigate('Tracking')}
         >
-          <Ionicons name="navigate" size={18} color="#FFFFFF" />
+          <Ionicons name="navigate" size={18} color={colors.onPrimary} />
           <Text style={styles.trackShortcutText}>{t('home.openTracking')}</Text>
         </TouchableOpacity>
       </View>
@@ -168,12 +170,12 @@ export default function HomeDashboardScreen({ navigation }: Props) {
           data.events.map((ev) => (
             <View key={ev.id} style={styles.eventRow}>
               <View style={styles.eventBadge}>
-                <Text style={styles.eventBadgeText}>{ev.eventType}</Text>
+                <Text style={styles.eventBadgeText}>{t(`home.event${ev.eventType}`)}</Text>
               </View>
               <View style={styles.eventInfo}>
-                <Text style={styles.eventName}>{ev.geofenceName}</Text>
+                <Text style={styles.eventName} numberOfLines={1}>{ev.geofenceName}</Text>
                 <Text style={styles.eventTime}>
-                  {new Date(ev.timestamp).toLocaleString()}
+                  {new Date(ev.timestamp).toLocaleString(language)}
                 </Text>
               </View>
             </View>
@@ -197,7 +199,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     marginBottom: spacing.md,
   },
-  offlineText: { fontSize: 12, fontWeight: '600', color: '#92400E', flex: 1 },
+  offlineText: { fontSize: 12, fontWeight: '600', color: colors.warningDark, flex: 1 },
   greetingRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -205,6 +207,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.lg,
     gap: spacing.md,
   },
+  greetingText: { flex: 1 },
   greetingLabel: { fontSize: 13, color: colors.textSecondary },
   trackShortcut: {
     flexDirection: 'row',
@@ -215,7 +218,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: radius.full,
   },
-  trackShortcutText: { color: '#FFFFFF', fontWeight: '700', fontSize: 12 },
+  trackShortcutText: { color: colors.onPrimary, fontWeight: '700', fontSize: 12 },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
@@ -225,6 +228,8 @@ const styles = StyleSheet.create({
   },
   cardHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: spacing.md,

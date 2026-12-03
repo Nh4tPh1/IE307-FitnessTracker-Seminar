@@ -44,7 +44,11 @@ export default function LoginScreen({ navigation }: Props) {
     try {
       await signIn(values.email, values.password);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Login failed';
+      const raw = error instanceof Error ? error.message : '';
+      // Supabase returns this English text for wrong email/password; other messages pass through as-is
+      const message = /invalid login credentials/i.test(raw)
+        ? t('auth.errors.invalidCredentials')
+        : raw || t('auth.errors.loginFailed');
       Alert.alert(t('common.errorTitle'), message);
     }
   };
@@ -118,7 +122,7 @@ export default function LoginScreen({ navigation }: Props) {
             }}
           >
             {busy ? (
-              <ActivityIndicator color="#FFFFFF" />
+              <ActivityIndicator color={colors.onPrimary} />
             ) : (
               <Text style={styles.primaryButtonText}>{t('auth.signIn')}</Text>
             )}
@@ -204,7 +208,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
   },
   primaryButtonText: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontWeight: '700',
     fontSize: 15,
   },

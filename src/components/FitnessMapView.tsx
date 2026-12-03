@@ -10,6 +10,7 @@ import {
   UserLocation,
 } from '@maplibre/maplibre-react-native';
 import { env } from '../config/env';
+import { useTranslation } from '../store/useSettingsStore';
 import {
   buildCircleFeatureCollection,
   buildRouteFeatureCollection,
@@ -53,6 +54,7 @@ const FitnessMapView = forwardRef<FitnessMapRef, FitnessMapViewProps>(
     },
     ref
   ) => {
+    const { t } = useTranslation();
     const cameraRef = useRef<CameraRef>(null);
 
     useImperativeHandle(ref, () => ({
@@ -199,7 +201,7 @@ const FitnessMapView = forwardRef<FitnessMapRef, FitnessMapViewProps>(
             anchor="bottom"
           >
             <View style={styles.startPin}>
-              <Text style={styles.startPinText}>START</Text>
+              <Text style={styles.startPinText}>{t('tracking.startPin')}</Text>
             </View>
           </Marker>
         ) : null}
