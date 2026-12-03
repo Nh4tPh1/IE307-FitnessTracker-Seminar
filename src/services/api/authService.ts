@@ -177,12 +177,19 @@ export async function signInWithEmail(email: string, password: string): Promise<
   });
 }
 
-export async function registerWithEmail(payload: RegisterPayload): Promise<AuthSessionBundle> {
+export async function registerWithEmail(
+  payload: RegisterPayload
+): Promise<AuthSessionBundle> {
   const normalizedEmail = payload.email.trim().toLowerCase();
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
-    if (!supabase) throw new Error('Supabase client unavailable');
+
+    if (!supabase) {
+      throw new Error('Supabase client unavailable');
+    }
+
+    // STEP 1: Create account in Supabase Auth
     const { data, error } = await supabase.auth.signUp({
       email: normalizedEmail,
       password: payload.password,
@@ -195,14 +202,27 @@ export async function registerWithEmail(payload: RegisterPayload): Promise<AuthS
         },
       },
     });
+
     if (error || !data.user) {
       throw new Error(error?.message ?? 'Registration failed');
     }
+
+    // Avoid treating an existing account as a new registration.
+    if (data.user.identities?.length === 0) {
+      throw new Error('Email này đã được đăng ký.');
+    }
+
+    // STEP 2: Handle email confirmation
     if (!data.session) {
       throw new Error(
-        'Tài khoản đã được tạo nhưng chưa có phiên đăng nhập vì Supabase đang bật "Confirm email". Hãy xác nhận email (hoặc tắt Confirm email trong Supabase Auth → Providers → Email và bấm Save).'
+        'Tài khoản đã được tạo thành công. ' +
+        'Vui lòng kiểm tra email và xác nhận tài khoản trước khi đăng nhập. ' +
+        'Hồ sơ profiles sẽ được tạo tự động bởi Database Trigger.'
       );
     }
+
+    // STEP 3: Hydrate local SQLite and persist session.
+    // The Supabase Database Trigger creates the cloud profile.
     return hydrateProfileAndGeofence({
       uid: data.user.id,
       email: data.user.email ?? normalizedEmail,
@@ -214,8 +234,11 @@ export async function registerWithEmail(payload: RegisterPayload): Promise<AuthS
     });
   }
 
+  // Offline local fallback
   const uid = `local_${normalizedEmail.replace(/[^a-z0-9]/g, '_')}`;
+
   await initLocalDb();
+
   await upsertUserProfile({
     uid,
     email: normalizedEmail,
@@ -226,6 +249,7 @@ export async function registerWithEmail(payload: RegisterPayload): Promise<AuthS
     avatarLocalUri: null,
     updatedAt: Date.now(),
   });
+
   return hydrateProfileAndGeofence({
     uid,
     email: normalizedEmail,
@@ -236,6 +260,8 @@ export async function registerWithEmail(payload: RegisterPayload): Promise<AuthS
     isOfflineMode: true,
   });
 }
+
+
 
 export async function signInOfflineDemo(): Promise<AuthSessionBundle> {
   return hydrateProfileAndGeofence({
