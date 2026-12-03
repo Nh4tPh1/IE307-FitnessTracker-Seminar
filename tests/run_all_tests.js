@@ -578,6 +578,71 @@ async function runTests() {
     'MapLibre + expo-dev-client installed and registered in app.json (no Google Maps billing dependency)'
   );
 
+  const {
+    createWorkoutRecordDraft,
+    createGeofenceRecordDraft,
+    createGeofenceEventDraft,
+    parseRouteSegments,
+    LOCAL_DB_SCHEMA_VERSION,
+  } = load(path.join(PROJECT_DIR, 'src/services/database/schemaContract.ts'));
+
+  const workoutDraft = createWorkoutRecordDraft({
+    userId: 'user_123',
+    activityType: 'RUN',
+    weightKg: 70,
+    startTime: 1000,
+    endTime: 1801000,
+    durationSec: 1800,
+    distanceMeters: 5000,
+    gpsMode: 'HIGH_ACCURACY',
+    routeSegments: [[{ latitude: 10.87, longitude: 106.803 }, { latitude: 10.871, longitude: 106.804 }]],
+  });
+  assert(
+    LOCAL_DB_SCHEMA_VERSION === 1 &&
+      workoutDraft.userId === 'user_123' &&
+      workoutDraft.calories === 343 &&
+      workoutDraft.avgPaceSecPerKm === 360 &&
+      workoutDraft.avgSpeedKmh === 10 &&
+      workoutDraft.synced === 0 &&
+      workoutDraft.deletedAt === null &&
+      parseRouteSegments(workoutDraft.routeSegmentsJson)[0].length === 2,
+    'schemaContract createWorkoutRecordDraft computes MET calories/pace/speed and serializes route safely'
+  );
+
+  const gfDraft = createGeofenceRecordDraft({
+    userId: 'user_123',
+    name: '  Cong Vien  ',
+    latitude: 10.87,
+    longitude: 106.803,
+    radius: 10,
+  });
+  const gfEvent = createGeofenceEventDraft({
+    userId: 'user_123',
+    geofenceId: gfDraft.id,
+    geofenceName: gfDraft.name,
+    eventType: 'ENTER',
+    distanceMeters: 42,
+  });
+  assert(
+    gfDraft.name === 'Cong Vien' &&
+      gfDraft.radius === 50 &&
+      gfDraft.hysteresisMeters === 15 &&
+      gfEvent.eventType === 'ENTER' &&
+      parseRouteSegments('{broken-json').length === 0,
+    'schemaContract clamps custom geofence radius, initializes defaults and safely handles bad route JSON'
+  );
+
+  const { reportControlledTestError } = load(
+    path.join(PROJECT_DIR, 'src/services/monitoring/sentry.ts')
+  );
+  const controlledRes = reportControlledTestError();
+  assert(
+    controlledRes.sentToRemote === false &&
+      controlledRes.eventId === null &&
+      controlledRes.message.includes('Sentry verification error'),
+    'reportControlledTestError returns safe local-only status when DSN is not initialized'
+  );
+
   console.log('\n====================================================');
   console.log(`📊 TEST SUITE SUMMARY: ${passed} PASSED, ${failed} FAILED`);
   console.log('====================================================');

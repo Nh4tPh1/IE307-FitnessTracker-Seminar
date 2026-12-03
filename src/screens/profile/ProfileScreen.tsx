@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Alert,
   ScrollView,
@@ -9,15 +9,31 @@ import {
 } from 'react-native';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useSettingsStore, useTranslation } from '../../store/useSettingsStore';
-import { isSupabaseConfigured } from '../../config/env';
+import { isSentryConfigured, isSupabaseConfigured } from '../../config/env';
 import { queryClient } from '../../services/api/queryClient';
+import {
+  flushMonitoringEvents,
+  isMonitoringActive,
+  reportControlledTestError,
+} from '../../services/monitoring/sentry';
+import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { colors, radius, spacing, typography } from '../../theme/tokens';
+
+function BoundaryProbe({ shouldThrow }: { shouldThrow: boolean }) {
+  if (shouldThrow) {
+    throw new Error('Controlled FitnessTracker render boundary failure');
+  }
+  return null;
+}
 
 export default function ProfileScreen() {
   const { t, language } = useTranslation();
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
   const setLanguage = useSettingsStore((s) => s.setLanguage);
+
+  const [sentryStatusText, setSentryStatusText] = useState<string | null>(null);
+  const [throwProbe, setThrowProbe] = useState(false);
 
   const handleSignOut = () => {
     Alert.alert(t('profile.signOut'), t('profile.signOutConfirm'), [
@@ -29,6 +45,24 @@ export default function ProfileScreen() {
       },
     ]);
   };
+
+  const handleSendControlledError = () => {
+    const res = reportControlledTestError();
+    if (res.sentToRemote && res.eventId) {
+      setSentryStatusText(
+        `${t('profile.sentryEventLabel')}: ${res.eventId} (short: ${res.eventId.slice(0, 8)})`
+      );
+    } else {
+      setSentryStatusText(t('profile.sentryLocalOnly'));
+    }
+  };
+
+  const handleFlushSentry = async () => {
+    await flushMonitoringEvents();
+    setSentryStatusText(t('profile.sentryFlushedOk'));
+  };
+
+  const sentryReady = isSentryConfigured() && isMonitoringActive();
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -88,6 +122,52 @@ export default function ProfileScreen() {
         </Text>
       </View>
 
+      <View style={styles.card}>
+        <Text style={typography.h3}>{t('profile.diagnosticsTitle')}</Text>
+        <Text style={styles.cloudText}>
+          {sentryReady ? t('profile.sentryActive') : t('profile.sentryInactive')}
+        </Text>
+
+        <ErrorBoundary scope="profile-probe" onReset={() => setThrowProbe(false)}>
+          <BoundaryProbe shouldThrow={throwProbe} />
+          <View style={styles.diagActions}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.diagBtnPrimary}
+              onPress={handleSendControlledError}
+            >
+              <Text style={styles.diagBtnPrimaryText}>{t('profile.sentrySendTest')}</Text>
+            </TouchableOpacity>
+
+            <View style={styles.diagRow}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={styles.diagBtnSecondary}
+                onPress={() => {
+                  void handleFlushSentry();
+                }}
+              >
+                <Text style={styles.diagBtnSecondaryText}>{t('profile.sentryFlush')}</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={styles.diagBtnSecondary}
+                onPress={() => setThrowProbe(true)}
+              >
+                <Text style={styles.diagBtnSecondaryText}>{t('profile.sentryTestBoundary')}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </ErrorBoundary>
+
+        {sentryStatusText ? (
+          <Text selectable style={styles.diagResult}>
+            {sentryStatusText}
+          </Text>
+        ) : null}
+      </View>
+
       <TouchableOpacity
         accessibilityRole="button"
         style={styles.logoutBtn}
@@ -133,6 +213,35 @@ const styles = StyleSheet.create({
   langText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
   langTextActive: { color: colors.primaryDark },
   cloudText: { marginTop: spacing.sm, fontSize: 13, color: colors.textSecondary },
+  diagActions: { marginTop: spacing.md, gap: spacing.sm },
+  diagRow: { flexDirection: 'row', gap: spacing.sm },
+  diagBtnPrimary: {
+    backgroundColor: colors.primary,
+    paddingVertical: 11,
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
+  diagBtnPrimaryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
+  diagBtnSecondary: {
+    flex: 1,
+    backgroundColor: colors.surfaceMuted,
+    paddingVertical: 10,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  diagBtnSecondaryText: { color: colors.text, fontWeight: '600', fontSize: 12 },
+  diagResult: {
+    marginTop: spacing.sm,
+    padding: spacing.sm,
+    backgroundColor: colors.primaryLight,
+    color: colors.primaryDark,
+    borderRadius: radius.sm,
+    fontSize: 12,
+    fontWeight: '600',
+  },
   logoutBtn: {
     marginTop: spacing.md,
     backgroundColor: colors.dangerLight,

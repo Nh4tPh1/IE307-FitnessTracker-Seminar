@@ -3,60 +3,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ActivityType } from '../../config/activityTypes';
 import { UIT_GEOFENCE } from '../../config/geofenceConfig';
 import { SupportedLanguage } from '../../locales/i18n';
+import {
+  GeofenceEventRecord,
+  GeofenceRecord,
+  UserProfileRecord,
+  WorkoutRecord,
+} from './schemaContract';
 
-export interface UserProfileRecord {
-  uid: string;
-  email: string;
-  displayName: string;
-  weightKg: number;
-  heightCm: number;
-  weeklyGoalKm: number;
-  avatarLocalUri: string | null;
-  updatedAt: number;
-}
-
-export interface WorkoutRecord {
-  id: string;
-  userId: string;
-  activityType: ActivityType;
-  startTime: number;
-  endTime: number;
-  durationSec: number;
-  distanceMeters: number;
-  avgPaceSecPerKm: number | null;
-  avgSpeedKmh: number;
-  calories: number;
-  gpsMode: string;
-  routeSegmentsJson: string;
-  photoLocalUri: string | null;
-  synced: 0 | 1;
-  deletedAt: number | null;
-}
-
-export interface GeofenceRecord {
-  id: string;
-  userId: string;
-  name: string;
-  latitude: number;
-  longitude: number;
-  radius: number;
-  hysteresisMeters: number;
-  dwellTimeMs: number;
-  enabled: boolean;
-  notifyOnEnter: boolean;
-  notifyOnExit: boolean;
-  synced: 0 | 1;
-}
-
-export interface GeofenceEventRecord {
-  id: string;
-  userId: string;
-  geofenceId: string;
-  geofenceName: string;
-  eventType: 'ENTER' | 'DWELL' | 'EXIT';
-  distanceMeters: number | null;
-  timestamp: number;
-}
+export type {
+  GeofenceEventRecord,
+  GeofenceRecord,
+  UserProfileRecord,
+  WorkoutRecord,
+};
 
 const PREF_KEYS = {
   LANGUAGE: 'pref_language_v1',

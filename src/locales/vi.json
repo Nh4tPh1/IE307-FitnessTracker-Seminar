@@ -91,6 +91,15 @@
     "cloudMode": "Trạng thái Cloud",
     "cloudConnected": "Supabase Cloud sẵn sàng",
     "cloudOfflineOnly": "Chế độ Offline cục bộ (chưa cấu hình .env)",
+    "diagnosticsTitle": "Kiểm chứng Sentry & ErrorBoundary",
+    "sentryActive": "Sentry đã kết nối DSN",
+    "sentryInactive": "Sentry đang ở chế độ Local (chưa có DSN)",
+    "sentrySendTest": "Gửi lỗi thử lên Sentry",
+    "sentryFlush": "Đẩy hàng đợi (Flush)",
+    "sentryTestBoundary": "Thử ErrorBoundary",
+    "sentryEventLabel": "SDK Event ID",
+    "sentryLocalOnly": "Đã bắt cục bộ (chưa cấu hình DSN)",
+    "sentryFlushedOk": "Đã yêu cầu Sentry gửi các event đang chờ.",
     "signOut": "Đăng xuất",
     "signOutConfirm": "Đăng xuất sẽ xóa dữ liệu phiên cục bộ khỏi thiết bị. Tiếp tục?"
   }

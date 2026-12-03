@@ -8,6 +8,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 interface ErrorBoundaryProps {
   children: React.ReactNode;
   scope?: string;
+  onReset?: () => void;
 }
 
 interface ErrorBoundaryState {
@@ -29,6 +30,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   private handleReset = () => {
+    this.props.onReset?.();
     this.setState({ hasError: false });
   };
 

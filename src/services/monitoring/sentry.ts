@@ -5,6 +5,12 @@ type SentryModule = typeof import('@sentry/react-native');
 let sentryInitialized = false;
 let cachedSentry: SentryModule | null = null;
 
+export interface ControlledErrorResult {
+  eventId: string | null;
+  sentToRemote: boolean;
+  message: string;
+}
+
 /**
  * Redacts PII (emails), Bearer tokens, JWTs, and secret query/key pairs from logs and telemetry.
  * Matches safe-logging requirements in IE307 Slides 06 & 09.
@@ -59,6 +65,10 @@ export function initMonitoring(): boolean {
   return true;
 }
 
+export function isMonitoringActive(): boolean {
+  return sentryInitialized;
+}
+
 export function captureAppError(error: unknown, tags?: Record<string, string>): string | null {
   const err = error instanceof Error ? error : new Error(scrubText(String(error)));
   const Sentry = getSentry();
@@ -76,5 +86,45 @@ export function addAppBreadcrumb(category: string, message: string): void {
   const Sentry = getSentry();
   if (Sentry && sentryInitialized) {
     Sentry.addBreadcrumb({ category, message: safeMsg, level: 'info' });
+  }
+}
+
+/**
+ * Triggers a controlled test exception and returns the Sentry SDK Event ID (Slide 09 Section 9.5).
+ */
+export function reportControlledTestError(): ControlledErrorResult {
+  const message = 'Controlled FitnessTracker Sentry verification error';
+  const err = new Error(message);
+  addAppBreadcrumb('diagnostics', 'Controlled Sentry test button pressed');
+
+  const Sentry = getSentry();
+  if (Sentry && sentryInitialized) {
+    const eventId = Sentry.captureException(err, {
+      tags: { area: 'diagnostics', lesson: '9.5', kind: 'controlled' },
+    });
+    return {
+      eventId: eventId ?? null,
+      sentToRemote: Boolean(eventId),
+      message,
+    };
+  }
+
+  return {
+    eventId: null,
+    sentToRemote: false,
+    message,
+  };
+}
+
+/** Flushes queued Sentry events to remote server when testing on device (Slide 09). */
+export async function flushMonitoringEvents(): Promise<boolean> {
+  const Sentry = getSentry();
+  if (!Sentry || !sentryInitialized || typeof Sentry.flush !== 'function') {
+    return false;
+  }
+  try {
+    return await Sentry.flush();
+  } catch {
+    return false;
   }
 }

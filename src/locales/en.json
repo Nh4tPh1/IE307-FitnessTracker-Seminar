@@ -91,6 +91,15 @@
     "cloudMode": "Cloud Sync",
     "cloudConnected": "Supabase Cloud configured",
     "cloudOfflineOnly": "Offline-only mode (.env not configured)",
+    "diagnosticsTitle": "Sentry & ErrorBoundary Verification",
+    "sentryActive": "Sentry DSN active",
+    "sentryInactive": "Sentry running in local-only mode (no DSN)",
+    "sentrySendTest": "Capture Controlled Sentry Error",
+    "sentryFlush": "Flush Pending Events",
+    "sentryTestBoundary": "Trigger ErrorBoundary",
+    "sentryEventLabel": "SDK Event ID",
+    "sentryLocalOnly": "Captured locally only (no DSN configured)",
+    "sentryFlushedOk": "Requested Sentry SDK to flush pending events.",
     "signOut": "Sign out",
     "signOutConfirm": "Signing out will clear local session data from this device. Continue?"
   }
