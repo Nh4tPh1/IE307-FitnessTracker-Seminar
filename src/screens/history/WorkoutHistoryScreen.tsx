@@ -20,7 +20,7 @@ import { formatDurationClock, formatPace } from '../../services/fitnessCalculato
 import { colors, radius, spacing, typography } from '../../theme/tokens';
 
 export default function WorkoutHistoryScreen() {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const uid = useAuthStore((s) => s.user?.uid ?? '');
 
   const {
@@ -62,7 +62,11 @@ export default function WorkoutHistoryScreen() {
     return (
       <View style={styles.center}>
         <Text style={typography.h3}>{t('common.errorTitle')}</Text>
-        <TouchableOpacity style={styles.retryBtn} onPress={() => refetch()}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          style={styles.retryBtn}
+          onPress={() => refetch()}
+        >
           <Text style={styles.retryText}>{t('common.retry')}</Text>
         </TouchableOpacity>
       </View>
@@ -84,7 +88,7 @@ export default function WorkoutHistoryScreen() {
             </Text>
           </View>
         </View>
-        <Text style={styles.dateText}>{new Date(item.startTime).toLocaleString()}</Text>
+        <Text style={styles.dateText}>{new Date(item.startTime).toLocaleString(language)}</Text>
         <View style={styles.metricsRow}>
           <Text style={styles.metric}>{(item.distanceMeters / 1000).toFixed(2)} km</Text>
           <Text style={styles.metric}>{formatDurationClock(item.durationSec)}</Text>
@@ -137,7 +141,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     borderRadius: radius.md,
   },
-  retryText: { color: '#FFFFFF', fontWeight: '700' },
+  retryText: { color: colors.onPrimary, fontWeight: '700' },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
@@ -163,6 +167,8 @@ const styles = StyleSheet.create({
   dateText: { fontSize: 12, color: colors.textMuted, marginTop: spacing.xs },
   metricsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
     justifyContent: 'space-between',
     marginTop: spacing.md,
   },

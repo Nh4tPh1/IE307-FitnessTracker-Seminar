@@ -67,7 +67,7 @@ export default function ProfileScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.card}>
-        <Text style={typography.h2}>{user?.displayName ?? 'Runner'}</Text>
+        <Text style={typography.h2}>{user?.displayName ?? t('common.defaultName')}</Text>
         <Text style={styles.email}>{user?.email ?? ''}</Text>
       </View>
 

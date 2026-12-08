@@ -670,6 +670,34 @@ async function runTests() {
     'reportControlledTestError returns safe local-only status when DSN is not initialized'
   );
 
+  const flattenKeys = (obj, prefix = '') =>
+    Object.entries(obj).flatMap(([k, v]) =>
+      v && typeof v === 'object' ? flattenKeys(v, `${prefix}${k}.`) : [`${prefix}${k}`]
+    );
+  const viKeys = flattenKeys(require(path.join(PROJECT_DIR, 'src/locales/vi.json'))).sort();
+  const enKeys = flattenKeys(require(path.join(PROJECT_DIR, 'src/locales/en.json'))).sort();
+  assert(
+    viKeys.join('|') === enKeys.join('|'),
+    'i18n: vi.json and en.json define exactly the same translation keys'
+  );
+
+  // Every literal t('a.b') key used in src must exist in the dictionary
+  const srcFiles = [];
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).forEach((d) => {
+      const p = path.join(dir, d.name);
+      if (d.isDirectory()) walk(p);
+      else if (/\.(tsx?|js)$/.test(d.name)) srcFiles.push(p);
+    });
+  walk(path.join(PROJECT_DIR, 'src'));
+  const missingKeys = srcFiles
+    .flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(/\bt\('([a-zA-Z]+\.[\w.]+)'/g)].map((m) => m[1]))
+    .filter((k) => !viKeys.includes(k));
+  assert(
+    missingKeys.length === 0,
+    `i18n: every t('...') key used in src exists in the dictionaries ${missingKeys.length ? JSON.stringify(missingKeys) : ''}`
+  );
+
   // =========================================================================
   // TEST GROUP 7: TV3 SQLite Offline-First CRUD, User Isolation & Cloud Sync
   // =========================================================================

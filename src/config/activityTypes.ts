@@ -1,3 +1,5 @@
+import { colors } from '../theme/tokens';
+
 export type ActivityType = 'WALK' | 'RUN' | 'BIKE';
 
 export interface ActivityMeta {
@@ -15,21 +17,21 @@ export const ACTIVITY_TYPES: Record<ActivityType, ActivityMeta> = {
     met: 3.5,
     labelKey: 'tracking.activityWalk',
     icon: 'walk-outline',
-    accentColor: '#059669',
+    accentColor: colors.secondary,
   },
   RUN: {
     type: 'RUN',
     met: 9.8,
     labelKey: 'tracking.activityRun',
     icon: 'fitness-outline',
-    accentColor: '#2563EB',
+    accentColor: colors.primary,
   },
   BIKE: {
     type: 'BIKE',
     met: 7.5,
     labelKey: 'tracking.activityBike',
     icon: 'bicycle-outline',
-    accentColor: '#D97706',
+    accentColor: colors.warning,
   },
 };
 
