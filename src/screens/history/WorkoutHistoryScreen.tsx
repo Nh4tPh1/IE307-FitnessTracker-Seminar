@@ -15,6 +15,7 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { useTranslation } from '../../store/useSettingsStore';
 import { ACTIVITY_TYPES } from '../../config/activityTypes';
 import { getWorkoutsForUser, WorkoutRecord } from '../../services/database/localDb';
+import { syncUserData } from '../../services/api/cloudSyncService';
 import { formatDurationClock, formatPace } from '../../services/fitnessCalculator';
 import { colors, radius, spacing, typography } from '../../theme/tokens';
 
@@ -33,6 +34,12 @@ export default function WorkoutHistoryScreen() {
     enabled: Boolean(uid),
     queryFn: () => getWorkoutsForUser(uid, 100),
   });
+
+  const handlePullRefresh = useCallback(async () => {
+    if (!uid) return;
+    await syncUserData(uid);
+    await refetch();
+  }, [uid, refetch]);
 
   useFocusEffect(
     useCallback(() => {
@@ -99,7 +106,7 @@ export default function WorkoutHistoryScreen() {
         <RefreshControl
           refreshing={isRefetching}
           onRefresh={() => {
-            void refetch();
+            void handlePullRefresh();
           }}
         />
       }

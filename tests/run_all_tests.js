@@ -36,7 +36,9 @@ const mockState = {
 function createNativeMocks(mockAppState = { currentState: 'background' }) {
   return {
     'react-native': {
-      AppState: mockAppState,
+      AppState: Object.assign(mockAppState, {
+        addEventListener: () => ({ remove: () => {} }),
+      }),
       Platform: { OS: 'android' },
       Alert: { alert: () => {} },
     },
@@ -94,6 +96,31 @@ function createNativeMocks(mockAppState = { currentState: 'background' }) {
       shareAsync: async (uri) => {
         mockState.sharedFiles.push(uri);
       },
+    },
+    'expo-secure-store': {
+      getItemAsync: async () => null,
+      setItemAsync: async () => {},
+      deleteItemAsync: async () => {},
+    },
+    'expo-haptics': {
+      impactAsync: async () => {},
+      notificationAsync: async () => {},
+      ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
+    },
+    '@react-native-async-storage/async-storage': {
+      getItem: async () => null,
+      setItem: async () => {},
+      removeItem: async () => {},
+    },
+    '@tanstack/react-query': {
+      QueryClient: class MockQueryClient {
+        invalidateQueries() {
+          return Promise.resolve();
+        }
+      },
+      focusManager: { setFocused: () => {} },
+      useQuery: () => ({ data: undefined, isLoading: false, refetch: async () => {} }),
+      useMutation: () => ({ mutateAsync: async () => {}, isPending: false }),
     },
   };
 }
@@ -642,6 +669,309 @@ async function runTests() {
       controlledRes.message.includes('Sentry verification error'),
     'reportControlledTestError returns safe local-only status when DSN is not initialized'
   );
+
+  // =========================================================================
+  // TEST GROUP 7: TV3 SQLite Offline-First CRUD, User Isolation & Cloud Sync
+  // =========================================================================
+  console.log('\n[7] Testing SQLite Offline-First CRUD, Isolation & Cloud Sync...');
+
+  const { DatabaseSync } = require('node:sqlite');
+  const memDb = new DatabaseSync(':memory:');
+  const sqliteExecutor = {
+    async execAsync(sql) {
+      memDb.exec(sql);
+    },
+    async runAsync(sql, ...params) {
+      return memDb.prepare(sql).run(...params);
+    },
+    async getFirstAsync(sql, ...params) {
+      return memDb.prepare(sql).get(...params) ?? null;
+    },
+    async getAllAsync(sql, ...params) {
+      return memDb.prepare(sql).all(...params);
+    },
+  };
+
+  const { createLocalRepository } = load(
+    path.join(PROJECT_DIR, 'src/services/database/localDb.ts')
+  );
+  const {
+    toSupabaseWorkoutRow,
+    fromSupabaseWorkoutRow,
+    syncUserData,
+    abortPendingCloudSync,
+  } = load(path.join(PROJECT_DIR, 'src/services/api/cloudSyncService.ts'));
+
+  const repo = createLocalRepository(async () => sqliteExecutor);
+  await repo.init();
+
+  // 7a. Profile & idempotent default geofence seed
+  await repo.upsertUserProfile({
+    uid: 'user_A',
+    email: 'a@uit.edu.vn',
+    displayName: 'User A',
+    weightKg: 68,
+    heightCm: 172,
+    weeklyGoalKm: 25,
+    avatarLocalUri: null,
+    updatedAt: Date.now(),
+  });
+  const profileA = await repo.getUserProfile('user_A');
+  assert(
+    profileA && profileA.displayName === 'User A' && profileA.weeklyGoalKm === 25,
+    'localDb persists and reads user_profiles cleanly'
+  );
+
+  await repo.seedDefaultGeofenceForUser('user_A');
+  await repo.seedDefaultGeofenceForUser('user_A');
+  const seededGeofences = await repo.getGeofencesForUser('user_A');
+  assert(
+    seededGeofences.length === 1 &&
+      seededGeofences[0].userId === 'user_A' &&
+      seededGeofences[0].id.startsWith('user_A_'),
+    'seedDefaultGeofenceForUser seeds exactly one default zone per user (idempotent)'
+  );
+
+  // 7b. User Isolation & Workouts CRUD
+  const nowTs = Date.now();
+  const workoutA1 = createWorkoutRecordDraft({
+    id: 'wrk_A1',
+    userId: 'user_A',
+    activityType: 'RUN',
+    startTime: nowTs - 120_000,
+    endTime: nowTs - 60_000,
+    durationSec: 60,
+    distanceMeters: 1200,
+    avgPaceSecPerKm: 50,
+    avgSpeedKmh: 12,
+    calories: 95,
+    gpsMode: 'Balanced',
+    routeSegments: [[{ latitude: 10.87, longitude: 106.803 }]],
+    photoLocalUri: 'file:///local/secret_photo_A.jpg',
+  });
+  const workoutB1 = createWorkoutRecordDraft({
+    id: 'wrk_B1',
+    userId: 'user_B',
+    activityType: 'WALK',
+    startTime: nowTs - 90_000,
+    endTime: nowTs - 30_000,
+    durationSec: 60,
+    distanceMeters: 600,
+    avgPaceSecPerKm: 100,
+    avgSpeedKmh: 6,
+    calories: 40,
+    gpsMode: 'Balanced',
+    routeSegments: [[{ latitude: 10.88, longitude: 106.81 }]],
+  });
+
+  await repo.insertWorkout(workoutA1);
+  await repo.insertWorkout(workoutB1);
+
+  const userAWorkouts = await repo.getWorkoutsForUser('user_A');
+  const crossUserLookup = await repo.getWorkoutById('user_A', 'wrk_B1');
+  const summaryA = await repo.getDashboardSummary('user_A');
+  assert(
+    userAWorkouts.length === 1 &&
+      userAWorkouts[0].id === 'wrk_A1' &&
+      crossUserLookup === null &&
+      summaryA.todaySessions === 1 &&
+      summaryA.todayDistanceMeters === 1200,
+    'localDb strictly isolates workouts and dashboard summaries by userId'
+  );
+
+  // 7c. Soft-delete & Undo restore
+  await repo.softDeleteWorkout('user_A', 'wrk_A1');
+  const afterSoftDelete = await repo.getWorkoutsForUser('user_A');
+  await repo.restoreWorkout('user_A', 'wrk_A1');
+  const afterRestore = await repo.getWorkoutsForUser('user_A');
+  assert(
+    afterSoftDelete.length === 0 &&
+      afterRestore.length === 1 &&
+      afterRestore[0].deletedAt === null &&
+      afterRestore[0].synced === 0,
+    'softDeleteWorkout hides row and restoreWorkout recovers it with synced=0'
+  );
+
+  // 7d. Geofence CRUD + Geofence Event insert/read
+  const customGf = createGeofenceRecordDraft({
+    id: 'gf_A_park',
+    userId: 'user_A',
+    name: 'Cong vien Gia Dinh',
+    latitude: 10.813,
+    longitude: 106.678,
+    radius: 150,
+  });
+  await repo.upsertGeofence(customGf);
+  await repo.toggleGeofenceEnabled('user_A', 'gf_A_park', false);
+  const gfsAfterToggle = await repo.getGeofencesForUser('user_A');
+  const toggledGf = gfsAfterToggle.find((g) => g.id === 'gf_A_park');
+
+  const evA = createGeofenceEventDraft({
+    id: 'ev_A_1',
+    userId: 'user_A',
+    geofenceId: 'gf_A_park',
+    geofenceName: 'Cong vien Gia Dinh',
+    eventType: 'ENTER',
+    distanceMeters: 22,
+  });
+  await repo.insertGeofenceEvent(evA);
+  const recentEvA = await repo.getRecentGeofenceEvents('user_A', 5);
+  const recentEvB = await repo.getRecentGeofenceEvents('user_B', 5);
+
+  await repo.deleteGeofence('user_A', 'gf_A_park');
+  const gfsAfterDelete = await repo.getGeofencesForUser('user_A');
+
+  assert(
+    toggledGf?.enabled === false &&
+      recentEvA.length === 1 &&
+      recentEvB.length === 0 &&
+      gfsAfterDelete.every((g) => g.id !== 'gf_A_park'),
+    'geofence CRUD (upsert/toggle/delete) and geofence_events persistence respect user isolation'
+  );
+
+  // 7e. Cloud Sync mappers & bidirectional push/pull with mock Supabase
+  const mappedWorkout = toSupabaseWorkoutRow(workoutA1);
+  assert(
+    !('photo_local_uri' in mappedWorkout) &&
+      !('photoLocalUri' in mappedWorkout) &&
+      fromSupabaseWorkoutRow(mappedWorkout).photoLocalUri === null,
+    'toSupabaseWorkoutRow strips local photoLocalUri before cloud upsert'
+  );
+
+  const pushedWorkoutsBatch = [];
+  const pushedGeofencesBatch = [];
+  const remoteWorkoutFromOtherDevice = toSupabaseWorkoutRow(
+    createWorkoutRecordDraft({
+      id: 'wrk_A_cloud',
+      userId: 'user_A',
+      activityType: 'CYCLE',
+      startTime: nowTs - 300_000,
+      endTime: nowTs - 180_000,
+      durationSec: 120,
+      distanceMeters: 3500,
+      avgPaceSecPerKm: null,
+      avgSpeedKmh: 21,
+      calories: 140,
+      gpsMode: 'Balanced',
+      routeSegments: [[{ latitude: 10.86, longitude: 106.79 }]],
+    })
+  );
+
+  // Stale cloud version of wrk_A_pending must NOT overwrite local unsynced edit
+  await repo.insertWorkout(
+    createWorkoutRecordDraft({
+      id: 'wrk_A_pending',
+      userId: 'user_A',
+      activityType: 'RUN',
+      startTime: nowTs - 50_000,
+      endTime: nowTs - 10_000,
+      durationSec: 40,
+      distanceMeters: 999,
+      avgPaceSecPerKm: 40,
+      avgSpeedKmh: 15,
+      calories: 77,
+      gpsMode: 'HighAccuracy',
+      routeSegments: [[]],
+    })
+  );
+
+  const createMockSupabase = (options = {}) => ({
+    auth: {
+      getSession: async () => ({ data: { session: { user: { id: 'user_A' } } } }),
+    },
+    from: (table) => ({
+      upsert: async (rows) => {
+        if (options.onUpsert) await options.onUpsert(table, rows);
+        if (table === 'workouts') pushedWorkoutsBatch.push(...rows);
+        if (table === 'geofences') pushedGeofencesBatch.push(...rows);
+        return { error: null };
+      },
+      select: () => ({
+        eq: () => ({
+          is: () => ({
+            order: () => ({
+              limit: async () => ({
+                data:
+                  table === 'workouts'
+                    ? [
+                        remoteWorkoutFromOtherDevice,
+                        { ...remoteWorkoutFromOtherDevice, id: 'wrk_A_pending', distance_meters: 111 },
+                      ]
+                    : [],
+                error: null,
+              }),
+            }),
+          }),
+          then: (resolve) =>
+            Promise.resolve({
+              data: [],
+              error: null,
+            }).then(resolve),
+        }),
+      }),
+    }),
+  });
+
+  // Normal push/pull sync
+  const syncRes = await syncUserData('user_A', {
+    repo,
+    supabase: createMockSupabase(),
+  });
+  const unsyncedAfter = await repo.getUnsyncedWorkouts('user_A');
+  const pulledWorkoutRow = await repo.getWorkoutById('user_A', 'wrk_A_cloud');
+  assert(
+    syncRes.status === 'synced' &&
+      syncRes.pushedWorkouts === 2 &&
+      syncRes.pulledWorkouts === 2 &&
+      syncRes.pushedGeofences === 1 &&
+      unsyncedAfter.length === 0 &&
+      pulledWorkoutRow !== null &&
+      pulledWorkoutRow.distanceMeters === 3500,
+    'syncUserData pushes unsynced rows (synced 0->1) and pulls remote workouts cleanly'
+  );
+
+  // Stale local edit (synced=0) protection during pull + race abort
+  await repo.insertWorkout(
+    createWorkoutRecordDraft({
+      id: 'wrk_A_pending',
+      userId: 'user_A',
+      activityType: 'RUN',
+      startTime: nowTs - 50_000,
+      endTime: nowTs - 10_000,
+      durationSec: 40,
+      distanceMeters: 999,
+      avgPaceSecPerKm: 40,
+      avgSpeedKmh: 15,
+      calories: 77,
+      gpsMode: 'HighAccuracy',
+      routeSegments: [[]],
+    })
+  );
+  // Upsert cloud payload directly via repo: must keep distanceMeters=999 while synced=0
+  await repo.upsertCloudWorkouts('user_A', [
+    fromSupabaseWorkoutRow({
+      ...remoteWorkoutFromOtherDevice,
+      id: 'wrk_A_pending',
+      distance_meters: 111,
+    }),
+  ]);
+  const preservedPending = await repo.getWorkoutById('user_A', 'wrk_A_pending');
+  const abortedSyncRes = await syncUserData('user_A', {
+    repo,
+    supabase: createMockSupabase({
+      onUpsert: async () => {
+        abortPendingCloudSync();
+      },
+    }),
+  });
+  assert(
+    preservedPending?.distanceMeters === 999 &&
+      preservedPending?.synced === 0 &&
+      abortedSyncRes.status === 'stale_aborted',
+    'upsertCloudWorkouts preserves local synced=0 edits and syncUserData aborts stale races'
+  );
+
+  memDb.close();
 
   console.log('\n====================================================');
   console.log(`📊 TEST SUITE SUMMARY: ${passed} PASSED, ${failed} FAILED`);
