@@ -7,12 +7,18 @@ import AuthStack from './AuthStack';
 import MainTabNavigator from './MainTabNavigator';
 import { linkingConfig } from './linkingConfig';
 import { useAuthStore } from '../store/useAuthStore';
+import { useRealtimeSync } from '../services/api/cloudSyncService';
 import { colors } from '../theme/tokens';
 
 const RootStack = createNativeStackNavigator<RootStackParamList>();
 
 export default function RootNavigator() {
   const status = useAuthStore((s) => s.status);
+  const realtimeUid = useAuthStore((s) =>
+    s.status === 'AUTHENTICATED' && s.user && !s.user.isOfflineMode ? s.user.uid : null
+  );
+  // Channel closes automatically on logout (uid -> null)
+  useRealtimeSync(realtimeUid);
 
   if (status === 'UNKNOWN' || status === 'RESTORING_SESSION') {
     return (
