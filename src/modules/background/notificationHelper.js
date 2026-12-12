@@ -1,7 +1,21 @@
+
 import * as Notifications from 'expo-notifications';
 import { AppState, Platform } from 'react-native';
 
-// Cho phép hiển thị thông báo khi ứng dụng đang mở
+// =====================================================
+// CONSTANTS
+// =====================================================
+
+export const GEOFENCE_NOTIFICATION_CHANNEL_ID =
+  'geofence-events-private-v1';
+
+export const TRACKING_DEEP_LINK =
+  'fitnesstracker://tracking';
+
+// =====================================================
+// FOREGROUND NOTIFICATION HANDLER
+// =====================================================
+
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
@@ -11,47 +25,134 @@ Notifications.setNotificationHandler({
   }),
 });
 
+// =====================================================
+// ANDROID NOTIFICATION CHANNEL
+// =====================================================
+
 /**
- * Đảm bảo kênh thông báo và quyền hiển thị thông báo trên thiết bị.
- * Khi gọi từ Background Task (AppState !== 'active'), không bật popup xin quyền.
+ * Tạo Channel riêng cho Geofence.
+ * PRIVATE giúp hạn chế hiển thị nội dung thông báo
+ * trên màn hình khóa.
  */
-export async function ensureNotificationPermission({ canPrompt = true } = {}) {
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('default', {
-      name: 'Thông báo Geofence & Fitness',
+export async function configureGeofenceNotificationChannel() {
+  if (Platform.OS !== 'android') {
+    return;
+  }
+
+  await Notifications.setNotificationChannelAsync(
+    GEOFENCE_NOTIFICATION_CHANNEL_ID,
+    {
+      name: 'Thông báo vùng địa lý',
+      description:
+        'Thông báo khi người dùng vào, ở lại hoặc rời vùng địa lý.',
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 150, 250],
       sound: 'default',
-    });
+      lockscreenVisibility:
+        Notifications.AndroidNotificationVisibility.PRIVATE,
+      showBadge: false,
+    }
+  );
+}
+
+// =====================================================
+// NOTIFICATION PERMISSION
+// =====================================================
+
+/**
+ * Đảm bảo Channel và quyền thông báo đã sẵn sàng.
+ */
+export async function ensureNotificationPermission({
+  canPrompt = true,
+} = {}) {
+  if (Platform.OS === 'android') {
+    await configureGeofenceNotificationChannel();
   }
 
-  const currentPermission = await Notifications.getPermissionsAsync();
+  const currentPermission =
+    await Notifications.getPermissionsAsync();
+
   let finalStatus = currentPermission.status;
 
-  if (finalStatus !== 'granted' && canPrompt && AppState.currentState === 'active') {
-    const permission = await Notifications.requestPermissionsAsync();
+  if (
+    finalStatus !== 'granted' &&
+    canPrompt &&
+    AppState.currentState === 'active'
+  ) {
+    const permission =
+      await Notifications.requestPermissionsAsync();
+
     finalStatus = permission.status;
   }
 
   return finalStatus === 'granted';
 }
 
-// Hàm gửi thông báo nội bộ (hoạt động an toàn cả khi Foreground lẫn Background)
-export async function sendLocalNotification(customContent = {}) {
-  const { canPrompt = AppState.currentState === 'active', ...notificationPayload } =
-    customContent;
+// =====================================================
+// SEND LOCAL NOTIFICATION
+// =====================================================
 
-  const granted = await ensureNotificationPermission({ canPrompt });
+/**
+ * Gửi thông báo Geofence.
+ *
+ * Payload luôn có:
+ * - url
+ * - geofenceId (nếu được truyền vào)
+ * - eventType (nếu được truyền vào)
+ *
+ * Không đưa tên địa điểm hoặc tọa độ vào title/body.
+ */
+export async function sendLocalNotification(
+  customContent = {}
+) {
+  const {
+    canPrompt = AppState.currentState === 'active',
+    title,
+    body,
+    data,
+  } = customContent;
+
+  const granted = await ensureNotificationPermission({
+    canPrompt,
+  });
+
   if (!granted) {
-    throw new Error('Bạn chưa cấp quyền thông báo!');
+    throw new Error(
+      'Bạn chưa cấp quyền thông báo!'
+    );
   }
+
+  const safeData =
+    data &&
+    typeof data === 'object' &&
+    !Array.isArray(data)
+      ? data
+      : {};
+
+  // Cố định Deep Link Tracking.
+  const notificationData = {
+    ...safeData,
+    url: TRACKING_DEEP_LINK,
+  };
 
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: notificationPayload.title || 'Fitness Tracker',
-      body: notificationPayload.body || 'Bạn đã kích hoạt thông báo thành công!',
+      title: title || 'Fitness Tracker',
+      body:
+        body ||
+        'Bạn có một sự kiện mới. Mở ứng dụng để xem chi tiết.',
+      data: notificationData,
       sound: 'default',
     },
-    trigger: null,
+
+    // Android: dùng Geofence Channel riêng.
+    // iOS: gửi thông báo ngay lập tức.
+    trigger:
+      Platform.OS === 'android'
+        ? {
+            channelId:
+              GEOFENCE_NOTIFICATION_CHANNEL_ID,
+          }
+        : null,
   });
 }
