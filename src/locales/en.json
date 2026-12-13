@@ -77,7 +77,16 @@
     "activityBike": "Cycling",
     "unsavedWarningTitle": "Active GPS Recording",
     "unsavedWarningBody": "You have an active tracking session. Are you sure you want to leave?",
-    "startPin": "START"
+    "startPin": "START",
+    "contextAutoOn": "Auto battery",
+    "contextAutoOff": "Manual GPS",
+    "steps": "STEPS",
+    "stayContinue": "Keep recording",
+    "discardLeave": "Discard & Leave",
+    "savedToLocal": "Workout saved to SQLite & background sync started.",
+    "workoutSummaryTitle": "Workout Complete",
+    "resetWorkout": "Clear route",
+    "keepRoute": "Keep route on map"
   },
   "history": {
     "title": "Workout History",
