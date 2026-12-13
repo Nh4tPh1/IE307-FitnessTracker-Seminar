@@ -49,8 +49,8 @@ export const startWatchingLocation = async (onLocationUpdate, options = {}) => {
 
     const {
       accuracy = Location.Accuracy.BestForNavigation,
-      timeInterval = 1000,   // Quét mỗi 1 giây
-      distanceFilter = 0,    // 0 mét: đảm bảo Android liên tục phát sự kiện khi di chuyển
+      timeInterval = 1000, // Quét mỗi 1 giây
+      distanceFilter = 0, // 0 mét: đảm bảo Android liên tục phát sự kiện khi di chuyển
     } = options;
 
     const subscription = await Location.watchPositionAsync(
@@ -70,4 +70,27 @@ export const startWatchingLocation = async (onLocationUpdate, options = {}) => {
     console.error('Lỗi khi theo dõi vị trí liên tục:', error);
     return null;
   }
+};
+
+/**
+ * Khởi động lại GPS watcher an toàn khi chuyển chế độ pin (HIGH_ACCURACY <-> BALANCED_POWER).
+ */
+export const restartLocationWatcher = async (previousSubscription, onLocationUpdate, config = {}) => {
+  if (previousSubscription && typeof previousSubscription.remove === 'function') {
+    previousSubscription.remove();
+  }
+  return startWatchingLocation(onLocationUpdate, {
+    accuracy: config.accuracy,
+    timeInterval: config.timeInterval,
+    distanceFilter: config.distanceFilter,
+  });
+};
+
+/**
+ * Bộ lọc chống rung GPS drift: chỉ vẽ điểm khi dịch chuyển >= 1.5m hoặc tốc độ > 0.4 m/s.
+ */
+export const isSignificantMovement = (deltaMeters, speedMs = null) => {
+  const movedEnough = Number.isFinite(deltaMeters) && deltaMeters >= 1.5;
+  const hasVelocity = speedMs !== null && speedMs !== undefined && Number(speedMs) > 0.4;
+  return movedEnough || hasVelocity;
 };

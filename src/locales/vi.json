@@ -77,7 +77,16 @@
     "activityBike": "Đạp xe",
     "unsavedWarningTitle": "Đang ghi lộ trình GPS",
     "unsavedWarningBody": "Bạn đang có buổi tập chưa kết thúc. Bạn có chắc muốn rời khỏi màn hình này?",
-    "startPin": "BẮT ĐẦU"
+    "startPin": "BẮT ĐẦU",
+    "contextAutoOn": "Tự động pin",
+    "contextAutoOff": "Thủ công",
+    "steps": "BƯỚC",
+    "stayContinue": "Tiếp tục ghi",
+    "discardLeave": "Hủy & Thoát",
+    "savedToLocal": "Đã lưu buổi tập vào SQLite & kích hoạt đồng bộ nền.",
+    "workoutSummaryTitle": "Hoàn thành buổi tập",
+    "resetWorkout": "Làm mới bản đồ",
+    "keepRoute": "Giữ lộ trình trên bản đồ"
   },
   "history": {
     "title": "Lịch sử tập luyện",

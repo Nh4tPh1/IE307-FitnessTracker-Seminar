@@ -106,6 +106,17 @@ function createNativeMocks(mockAppState = { currentState: 'background' }) {
       impactAsync: async () => {},
       notificationAsync: async () => {},
       ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
+      NotificationFeedbackType: { Success: 'success', Warning: 'warning', Error: 'error' },
+    },
+    'expo-sensors': {
+      Pedometer: {
+        isAvailableAsync: async () => true,
+        requestPermissionsAsync: async () => ({ status: 'granted' }),
+        watchStepCount: (cb) => {
+          mockState.pedometerCallback = cb;
+          return { remove: () => { mockState.pedometerRemoved = true; } };
+        },
+      },
     },
     '@react-native-async-storage/async-storage': {
       getItem: async () => null,
@@ -1000,6 +1011,88 @@ async function runTests() {
   );
 
   memDb.close();
+
+  // =========================================================================
+  // TEST GROUP 8: Week 2 TV1 Context-Aware Battery, Pedometer & Tracking Store
+  // =========================================================================
+  console.log('\n🏃 TEST GROUP 8: Week 2 TV1 Context-Aware Battery, Pedometer & Tracking...');
+
+  const { subscribePedometerSafely } = load(
+    path.join(PROJECT_DIR, 'src/modules/benchmark/batteryOptimizer.js')
+  );
+  const { isSignificantMovement } = load(
+    path.join(PROJECT_DIR, 'src/modules/gps/LocationService.js')
+  );
+  const { useTrackingStore } = load(
+    path.join(PROJECT_DIR, 'src/store/useTrackingStore.ts')
+  );
+
+  assert(
+    isSignificantMovement(0.8, 0.2) === false &&
+      isSignificantMovement(2.0, 0) === true &&
+      isSignificantMovement(0.5, 0.9) === true,
+    'isSignificantMovement filters sub-1.5m GPS drift while keeping real movement'
+  );
+
+  batteryOptimizer.setMode('HIGH_ACCURACY');
+  batteryOptimizer.resetContextState();
+  batteryOptimizer.setAutoContextEnabled(true);
+
+  const ctx0 = batteryOptimizer.applyContextSignal({ speedMs: 0.1, stepDelta: 0, nowMs: 1000 });
+  const ctx10s = batteryOptimizer.applyContextSignal({ speedMs: 0.1, stepDelta: 0, nowMs: 11000 });
+  const ctx16s = batteryOptimizer.applyContextSignal({ speedMs: 0.1, stepDelta: 0, nowMs: 17000 });
+  assert(
+    ctx0.switched === false &&
+      ctx10s.switched === false &&
+      ctx16s.switched === true &&
+      ctx16s.mode === 'BALANCED_POWER' &&
+      ctx16s.context === 'STATIONARY',
+    'Context-Aware Battery downshifts to BALANCED_POWER after 15s continuous stationary'
+  );
+
+  const ctxWakeup = batteryOptimizer.applyContextSignal({ speedMs: 0.2, stepDelta: 4, nowMs: 18500 });
+  assert(
+    ctxWakeup.switched === true &&
+      ctxWakeup.mode === 'HIGH_ACCURACY' &&
+      ctxWakeup.context === 'MOVING',
+    'Pedometer cadence immediately ramps GPS back up to HIGH_ACCURACY'
+  );
+
+  batteryOptimizer.setAutoContextEnabled(false);
+  batteryOptimizer.applyContextSignal({ speedMs: 0, stepDelta: 0, nowMs: 50000 });
+  const manualStay = batteryOptimizer.applyContextSignal({ speedMs: 0, stepDelta: 0, nowMs: 70000 });
+  assert(
+    manualStay.switched === false && batteryOptimizer.getCurrentConfig().name === 'HIGH_ACCURACY',
+    'Disabling autoContextBattery prevents automatic mode overrides'
+  );
+  batteryOptimizer.setAutoContextEnabled(true);
+  batteryOptimizer.resetContextState();
+
+  let observedSteps = 0;
+  const pedSub = await subscribePedometerSafely((s) => {
+    observedSteps = s;
+  });
+  mockState.pedometerCallback?.({ steps: 18 });
+  pedSub.remove();
+  assert(
+    pedSub.available === true && observedSteps === 18 && mockState.pedometerRemoved === true,
+    'subscribePedometerSafely streams step counts and removes listener cleanly'
+  );
+
+  useTrackingStore.getState().setActivityType('BIKE');
+  useTrackingStore.getState().setSessionState('RECORDING');
+  useTrackingStore.getState().setSessionSteps(42);
+  const storeAfterUpdate = useTrackingStore.getState();
+  useTrackingStore.getState().resetSessionTelemetry();
+  const storeAfterReset = useTrackingStore.getState();
+  assert(
+    storeAfterUpdate.activityType === 'BIKE' &&
+      storeAfterUpdate.sessionState === 'RECORDING' &&
+      storeAfterUpdate.sessionSteps === 42 &&
+      storeAfterReset.sessionState === 'IDLE' &&
+      storeAfterReset.sessionSteps === 0,
+    'useTrackingStore manages activityType, recording state, steps and telemetry reset'
+  );
 
   console.log('\n====================================================');
   console.log(`📊 TEST SUITE SUMMARY: ${passed} PASSED, ${failed} FAILED`);
