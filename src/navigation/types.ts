@@ -3,6 +3,11 @@ export type AuthStackParamList = {
   Register: undefined;
 };
 
+export type HomeStackParamList = {
+  HomeDashboard: undefined;
+  GoalSetting: undefined;
+};
+
 export type MainTabParamList = {
   Home: undefined;
   Tracking: { activityType?: 'WALK' | 'RUN' | 'BIKE' } | undefined;

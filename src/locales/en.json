@@ -70,7 +70,10 @@
     "openTracking": "Open GPS Tracker",
     "eventENTER": "Entered",
     "eventEXIT": "Exited",
-    "eventDWELL": "Dwelling"
+    "eventDWELL": "Dwelling",
+    "editGoal": "Set goal",
+    "goalRemaining": "{km} km left to reach weekly goal",
+    "goalCompleted": "🎉 Great job! Weekly goal completed"
   },
   "tracking": {
     "activityWalk": "Walking",
@@ -155,5 +158,28 @@
     "sentryFlushedOk": "Requested Sentry SDK to flush pending events.",
     "signOut": "Sign out",
     "signOutConfirm": "Signing out will clear local session data from this device. Continue?"
+  },
+  "goals": {
+    "title": "Goals & Metrics",
+    "subtitle": "Weight and weekly distance target power your MET calorie burn and Home progress.",
+    "metImpactNote": "Your updated weight applies automatically to MET calorie calculations on future workouts.",
+    "unsavedTitle": "Unsaved goal changes",
+    "unsavedBody": "You modified your goals without saving. Are you sure you want to leave?",
+    "discardChanges": "Discard changes",
+    "savedTitle": "Goals saved",
+    "savedBody": "Your body metrics and weekly goal have been updated."
+  },
+  "permissions": {
+    "locationTitle": "Location Permission Needed",
+    "locationRationale": "Fitness Tracker uses GPS to map your workout route and evaluate Geofence zones.",
+    "locationSettingsBody": "Location access is disabled in system settings. Open Settings to allow location access.",
+    "backgroundTitle": "Background Location Needed",
+    "backgroundRationale": "Allows Geofence alerts even when the screen is off or you switch apps.",
+    "backgroundSettingsBody": "Choose \"Allow all the time\" in App Settings to enable background Geofence monitoring.",
+    "notificationTitle": "Notification Permission Needed",
+    "notificationRationale": "Notifications alert you immediately on Geofence ENTER, DWELL, and EXIT events.",
+    "notificationSettingsBody": "Notifications are currently blocked. Open Settings to re-enable them.",
+    "allowAction": "Continue",
+    "openSettings": "Open Settings"
   }
 }

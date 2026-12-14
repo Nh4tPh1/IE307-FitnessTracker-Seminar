@@ -7,6 +7,7 @@ import {
   signInOfflineDemo,
   signInWithEmail,
   signOutCleanly,
+  updateProfileMetrics,
 } from '../services/api/authService';
 import { addAppBreadcrumb, captureAppError } from '../services/monitoring/sentry';
 
@@ -27,6 +28,12 @@ interface AuthState {
   register: (payload: RegisterPayload) => Promise<void>;
   signInDemo: () => Promise<void>;
   signOut: (onCacheCleared?: () => void) => Promise<void>;
+  updateUserMetrics: (updates: {
+    displayName: string;
+    weightKg: number;
+    heightCm: number;
+    weeklyGoalKm: number;
+  }) => Promise<AuthSessionBundle | null>;
   clearError: () => void;
 }
 
@@ -110,6 +117,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ status: 'UNAUTHENTICATED', user: null, errorMessage: null, sessionGeneration: gen });
     await signOutCleanly(currentUser?.uid);
     onCacheCleared?.();
+  },
+
+  updateUserMetrics: async (updates) => {
+    const currentUser = get().user;
+    if (!currentUser) return null;
+    const updated = await updateProfileMetrics(currentUser, updates);
+    set({ user: updated });
+    addAppBreadcrumb('profile', 'Updated body metrics and weekly goal');
+    return updated;
   },
 
   clearError: () => set({ errorMessage: null }),
