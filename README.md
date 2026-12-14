@@ -18,8 +18,8 @@
 | **State & Networking** | `zustand` · `@tanstack/react-query` · `fetchClient.ts` (`AbortController`, `RequestRaceGuard`) | Tách bạch Client State (Auth FSM, Tracking, i18n) và Server State (`AppState` focus refetch), chống race-condition. |
 | **Forms, Auth & Security** | `react-hook-form` · `zod` · `expo-secure-store` · `@supabase/supabase-js` | Validation chéo trường, lưu phiên mã hóa trong Android Keystore (`SecureStore`), hỗ trợ Offline Auth Policy, lọc PII (`scrubText`). |
 | **Offline-First DB & Map** | `expo-sqlite` · `@react-native-async-storage/async-storage` · `@maplibre/maplibre-react-native` v11 | Lưu cục bộ theo từng `user_id`; bản đồ vector native **OpenFreeMap** (0₫, không cần Google Maps API Key). |
-| **Core Seminar & Sensors** | `expo-location` · `expo-task-manager` · `expo-notifications` · `expo-battery` · `expo-haptics` · `geolib` | Tracking foreground/background, Geofence UIT (`150m`, Hysteresis `+15m`, `accuracy <= 45m`, DWELL `30s`), Benchmark pin. |
-| **Monitoring & Testing** | `@sentry/react-native` · `ErrorBoundary` · `tests/run_all_tests.js` · ESLint | Báo lỗi kèm source map EAS, tự động kiểm thử 83+ test cases + `tsc --noEmit` + `eslint`. |
+| **Core Seminar & Sensors** | `expo-location` · `expo-task-manager` · `expo-notifications` · `expo-battery` · `expo-sensors` · `expo-haptics` · `geolib` | Tracking foreground/background, Multi-Geofence (`150m+`, Hysteresis `+15m`, `accuracy <= 45m`, DWELL `30s`), Pedometer Context-Aware Pin. |
+| **Monitoring & Testing** | `@sentry/react-native` · `ErrorBoundary` · `tests/run_all_tests.js` · ESLint | Báo lỗi kèm source map EAS, tự động kiểm thử 99+ test cases + `tsc --noEmit` + `eslint`. |
 
 ---
 
@@ -50,17 +50,19 @@ FitnessTrackerandSeminar/
 │   │   ├── types.ts                 # Khai báo route params an toàn kiểu (serializable)
 │   │   ├── linkingConfig.ts         # Deep link schema: fitnesstracker://tracking|home|history|profile
 │   │   ├── AuthStack.tsx            # Stack Đăng nhập / Đăng ký
-│   │   ├── MainTabNavigator.tsx     # 4 Tab: Home – Tracking – History – Profile
-│   │   └── RootNavigator.tsx        # Điều hướng bảo vệ theo Auth State Machine
+│   │   ├── HomeStackNavigator.tsx   # Stack Trang chủ -> Đặt mục tiêu tuần & chỉ số cơ thể
+│   │   ├── MainTabNavigator.tsx     # Tab chính: Home – Tracking – History – Geofences – Profile
+│   │   └── RootNavigator.tsx        # Điều hướng bảo vệ theo Auth FSM + kênh Supabase Realtime
 │   ├── screens/
 │   │   ├── auth/                    # authSchemas.ts (Zod), LoginScreen.tsx, RegisterScreen.tsx
-│   │   ├── home/                    # HomeDashboardScreen.tsx (tiến độ tuần, thống kê ngày, Geofence)
+│   │   ├── home/                    # HomeDashboardScreen.tsx, GoalSettingScreen.tsx (usePreventRemove)
+│   │   ├── tracking/                # GeofenceManagerScreen.tsx (tạo/sửa/xóa đa vùng Geofence trên Map)
 │   │   ├── history/                 # WorkoutHistoryScreen.tsx (FlatList, Pull-to-Refresh)
-│   │   └── profile/                 # ProfileScreen.tsx (chỉ số cơ thể, đổi ngôn ngữ VI/EN, Đăng xuất)
+│   │   └── profile/                 # ProfileScreen.tsx (chỉ số cơ thể, đổi ngôn ngữ VI/EN, Sentry test)
 │   ├── services/
 │   │   ├── api/
-│   │   │   ├── authService.ts       # Auth Supabase + SecureStore + Offline Demo + Single-flight refresh
-│   │   │   ├── cloudSyncService.ts  # Đồng bộ 2 chiều SQLite <-> Supabase + TanStack Query hooks
+│   │   │   ├── authService.ts       # Auth Supabase + SecureStore + Offline Demo + updateProfileMetrics
+│   │   │   ├── cloudSyncService.ts  # Đồng bộ 2 chiều SQLite <-> Supabase + Supabase Realtime + TanStack Query
 │   │   │   ├── fetchClient.ts       # Fetch timeout + RequestRaceGuard (AbortController + generation)
 │   │   │   ├── queryClient.ts       # TanStack QueryClient + AppState focusManager
 │   │   │   └── supabaseClient.ts    # Khởi tạo Supabase client với adapter SecureStore
@@ -69,16 +71,18 @@ FitnessTrackerandSeminar/
 │   │   │   └── schemaContract.ts    # Hợp đồng schema, draft factory & sanitize routeSegmentsJson
 │   │   ├── monitoring/
 │   │   │   └── sentry.ts            # Khởi tạo Sentry + scrubText (ẩn email/token/mật khẩu)
+│   │   ├── permissions/
+│   │   │   └── permissionHelper.ts  # Xin quyền theo ngữ cảnh + mở Cài đặt hệ thống (openSettings)
 │   │   └── fitnessCalculator.ts     # Tính Calo (MET), Pace, Speed, format hiển thị
 │   ├── store/
-│   │   ├── useAuthStore.ts          # Zustand Auth FSM (RESTORING_SESSION / AUTHENTICATED / ...)
+│   │   ├── useAuthStore.ts          # Zustand Auth FSM + updateUserMetrics
 │   │   ├── useSettingsStore.ts      # Zustand Settings (VI/EN, defaultGpsMode) + useTranslation()
-│   │   └── useTrackingStore.ts      # Zustand trạng thái môn tập & phiên ghi GPS
+│   │   └── useTrackingStore.ts      # Zustand trạng thái môn tập, bước chân Pedometer & Context-Aware
 │   ├── theme/
 │   │   └── tokens.ts                # Bảng màu, spacing, radius, typography, useReduceMotion()
 │   └── polyfill.js                  # Polyfill Expo EventEmitter cho Hermes JSI
 ├── tests/
-│   └── run_all_tests.js             # Bộ 83 test cases tự động (Seminar + Tuần 1 + SQLite/Sync + i18n)
+│   └── run_all_tests.js             # Bộ 99 test cases tự động (Seminar + Tuần 1 + Tuần 2)
 ├── .env.example                     # Mẫu biến môi trường (KHÔNG commit file .env thật)
 ├── eslint.config.js                 # Cấu hình ESLint flat config chuẩn Expo SDK 58
 ├── App.js                           # Entry bọc GestureHandler, SafeArea, QueryClient, ErrorBoundary
@@ -123,8 +127,8 @@ npm install
 ### Bước 4: Các lệnh kiểm tra bắt buộc trước khi mở Pull Request
 ```powershell
 npx tsc --noEmit      # Kiểm tra kiểu TypeScript (phải ra 0 lỗi)
-npm test              # Chạy toàn bộ 83+ test cases tự động
-npx expo-doctor       # Kiểm tra tương thích cấu hình & gói Expo SDK 58 (20/20 passed)
+npm test              # Chạy toàn bộ 99+ test cases tự động
+npx expo-doctor       # Kiểm tra tương thích cấu hình & gói Expo SDK 58
 ```
 
 > ⚠️ **Quy tắc cài thêm thư viện:** Luôn dùng **`npx expo install <tên-gói>`** (không dùng `npm install <tên-gói>` trực tiếp) để tránh lệch phiên bản React Native `0.88.1` / Expo SDK `58`.
@@ -159,26 +163,63 @@ git checkout <ten-nhanh-duoc-phan-cong>
 
 ---
 
-### 🚀 Tuần 2 (Ngày 8–14): Nghiệp vụ Fitness, Multi-Geofence, Deep Link & Context-Aware Sensors
+### ✅ Tuần 2 (Ngày 8–14) — **Đã hoàn thành & hợp nhất vào `main` (`23f452d`)**
 
-> **Cách bắt đầu Tuần 2 (Bắt buộc làm trước khi code):**
-> Mỗi thành viên tạo **nhánh Tuần 2 mới từ `main` mới nhất** (không dùng lại nhánh Tuần 1 cũ) để tránh xung đột `package.json`:
-> ```powershell
-> git checkout main
-> git pull origin main
-> git checkout -b <ten-nhanh-tuan-2-cua-ban>
-> ```
-> ⚠️ **Quy tắc tránh xung đột Tuần 2:** Mỗi người chỉ sửa đúng nhóm file được phân công bên dưới; không tự ý sửa `package.json` / `package-lock.json` (nếu cần cài gói mới như `expo-sensors` hoặc `jest-expo`, báo Lead chốt cài tập trung bằng `npx expo install`).
+| Thành viên (Git handle) | Nhánh Tuần 2 | Nhiệm vụ đã hoàn thành trong Tuần 2 | Trạng thái |
+| :--- | :--- | :--- | :---: |
+| **TV1 — Nhật Phi** *(`Nh4tPh1` · Lead)* | `feat/week2-tracking-haptics` | Chọn môn (`WALK/RUN/BIKE`), Calo MET, `usePreventRemove`, `expo-haptics`, Context-Aware `expo-sensors` (`Pedometer`), lưu SQLite + Sync nền & Group 9 tests. | ✅ Đã gộp `main` |
+| **TV2** *(`FireceSpy` · Multi-Geofence)* | `feat/week2-multigeofence-deeplink` | `MultiGeofenceManager`, `GeofenceManagerScreen.tsx` (chạm giữ map + form Zod), Android Private Channel + Deep Link `fitnesstracker://tracking` & Group 3 tests. | ✅ Đã gộp `main` |
+| **TV3** *(`Nam Trung` · Dashboard & Goals)* | `feat/week2-dashboard-goals` | `HomeStackNavigator` + `GoalSettingScreen.tsx` (`usePreventRemove`, đồng bộ SQLite/SecureStore/Supabase), `HomeDashboardScreen.tsx`, `permissionHelper.ts` (`openSettings`) & Group 10 tests. | ✅ Đã gộp `main` |
+| **TV4 — Trí Thiện** *(`Tri Thien` · Realtime & UI)* | `feat/week2-realtime-tests` | Supabase Realtime (`applyRealtimeChange`, `useRealtimeSync`), thiết kế lại UI `MapScreen.js` chuẩn `useSafeAreaInsets` + `tabular-nums` + full VI/EN & Group 8 tests. | ✅ Đã gộp `main` |
 
-| Thành viên (Git handle) | Nhánh làm việc Tuần 2 | File phụ trách chính | Nhiệm vụ chi tiết trong Tuần 2 | Tiêu chí nghiệm thu (DoD) |
+---
+
+### 🔧 Việc cần làm TRƯỚC KHI thực hiện Tuần 3 (Bắt buộc cho cả nhóm)
+
+1. **Đồng bộ mã nguồn `main` mới nhất (`23f452d`) và kiểm tra mốc xanh trên máy cá nhân:**
+   ```powershell
+   git checkout main
+   git pull origin main
+   npm install
+   npx tsc --noEmit
+   npm test          # Phải ra 99 PASSED, 0 FAILED trước khi bắt đầu code Tuần 3
+   ```
+2. **Lead cài tập trung các gói native/testing của Tuần 3 lên `main` TRƯỚC khi nhóm tách nhánh:**
+   * Tuần 3 cần dùng thêm các module native (`expo-image-picker`, `expo-image`, `expo-clipboard`) và thư viện kiểm thử (`jest-expo`, `@testing-library/react-native`).
+   * **Lead (`Nh4tPh1`)** chạy cài **1 lần duy nhất** bằng `npx expo install` rồi push thẳng lên `main`, sau đó **build lại 1 bản Development Build `.apk` mới (`--profile development`)** gửi cho cả nhóm cài:
+     ```powershell
+     npx expo install expo-image-picker expo-image expo-clipboard jest-expo @testing-library/react-native
+     npx tsc --noEmit
+     npm test
+     npx eas-cli@latest build --platform android --profile development
+     ```
+   * ⚠️ **Lý do bắt buộc:** Nếu từng thành viên tự chạy `npm install` / `npx expo install` rải rác trên nhánh riêng sẽ bị xung đột `package-lock.json` và lỗi thiếu native module (`ExpoImagePicker` / `ExpoImage`) khi chạy trên `.apk` cũ.
+3. **Bật Supabase Realtime cho bảng `workouts` và `geofences` (trên Supabase Dashboard):**
+   * Vào **Supabase Dashboard → Database → Publications (`supabase_realtime`)** (hoặc **Table Editor → bật Realtime**), chắc chắn 2 bảng **`workouts`** và **`geofences`** đã bật phát sự kiện `INSERT/UPDATE/DELETE` để tính năng Realtime Sync của TV4 hoạt động thật trên 2 máy.
+4. **Test thông suốt luồng Tuần 2 trên máy Android thật trước khi tách nhánh Tuần 3:**
+   * Xác nhận luồng *Đăng nhập $\to$ `Đặt mục tiêu` (`GoalSettingScreen`) $\to$ Tạo vùng trên tab `Vùng GPS` $\to$ Chạy/đi bộ ở `Theo dõi` (thấy bước `Pedometer`, rung Haptics, bấm Kết thúc lưu SQLite) $\to$ Xem số liệu cộng vào `Trang chủ` & `Lịch sử`*.
+5. **Tạo nhánh Tuần 3 mới sạch sẽ từ `main` (tuyệt đối không code tiếp trên nhánh Tuần 1 / Tuần 2 cũ):**
+   ```powershell
+   git checkout main
+   git pull origin main
+   git checkout -b <ten-nhanh-tuan-3-cua-ban>
+   ```
+
+---
+
+### 🏁 Tuần 3 (Ngày 15–21): Lịch sử UX (Swipe 5s Undo), Detail Replay, Camera/`Paths.document`, Analytics & Testing Pyramid
+
+> ⚠️ **Quy tắc tránh conflict Tuần 3:** Giữ đúng danh sách file phụ trách bên dưới; mọi chuỗi chữ hiển thị mới bắt buộc phải có mặt đồng thời trong `src/locales/vi.json` và `src/locales/en.json` để test i18n tiếp tục pass `100%`.
+
+| Thành viên (Git handle) | Nhánh làm việc Tuần 3 | File phụ trách chính | Nhiệm vụ chi tiết trong Tuần 3 | Tiêu chí nghiệm thu (DoD) |
 | :--- | :--- | :--- | :--- | :--- |
-| **TV1 — Nhật Phi** *(`Nh4tPh1` · Lead)* | **`feat/week2-tracking-haptics`** | `src/modules/gps/MapScreen.js`<br>`src/modules/gps/LocationService.js`<br>`src/modules/benchmark/batteryOptimizer.js`<br>`src/store/useTrackingStore.ts` | - Gắn thanh chọn môn tập (**Đi bộ / Chạy bộ / Đạp xe**) lên `MapScreen.js`, tính Calo real-time qua `fitnessCalculator.ts` (`MET × weightKg × hours` lấy `weightKg` từ `useAuthStore`).<br>- Bổ sung **`usePreventRemove`** cảnh báo xác nhận nếu bấm Back/thoát tab khi đang ghi (`RECORDING`).<br>- Tích hợp **`expo-haptics`** rung phản hồi khi Start / Pause / Resume / Finish / chạm Geofence.<br>- Khi bấm **`⏹ KẾT THÚC`**: gọi `createWorkoutRecordDraft()` $\to$ lưu `insertWorkout()` vào `localDb.ts`, gọi `invalidateUserFitnessQueries(uid)` và kích hoạt `syncUserData(uid)` nền.<br>- *(Mobile-first nâng cao)*: Kết hợp **`expo-sensors` (`Pedometer`)** + tốc độ GPS trong `batteryOptimizer.js` để tự động chuyển `HIGH_ACCURACY ↔ BALANCED_POWER` theo ngữ cảnh di chuyển (*Context-Aware Tracking*). | Chạy GPX `walk_route.gpx` hoặc đi bộ ngoài trời $\to$ bấm Kết thúc $\to$ Workout lưu vào SQLite và hiện ngay ở Home/History; bấm Back lúc đang ghi có hộp thoại chặn mất dữ liệu; tự chuyển mode pin theo chuyển động. |
-| **TV2** *(`FireceSpy` · Multi-Geofence & Deep Link)* | **`feat/week2-multigeofence-deeplink`** | `src/modules/geofencing/geofenceEngine.js`<br>`src/modules/background/backgroundTask.js`<br>`src/modules/background/notificationHelper.js`<br>`src/screens/tracking/GeofenceManagerScreen.tsx` | - Nâng cấp `geofenceEngine.js` thành **`MultiGeofenceManager`**: quản lý danh sách nhiều Geofence nạp từ `getGeofencesForUser(uid)` trong `localDb.ts`, giữ nguyên bộ lọc nhiễu (`accuracy <= 45m`), `Confirm Samples = 2`, Hysteresis (`+15m`) và `DWELL >= 30s` độc lập cho từng `geofenceId`.<br>- Xây dựng **`GeofenceManagerScreen.tsx`**: chạm giữ (`onLongPress`) trên `FitnessMapView` để chọn tâm vùng mới, form **React Hook Form + Zod** nhập tên + bán kính (`50–500m`), bật/tắt `enabled`, `notifyOnEnter`, `notifyOnExit` và lưu SQLite (`upsertGeofence`, `toggleGeofenceEnabled`, `deleteGeofence`).<br>- Cập nhật `backgroundTask.js` & `notificationHelper.js`: ghi nhận sự kiện vào `insertGeofenceEvent(...)`, cấu hình Android Channel (không lộ PII ở màn hình khóa) và gắn Deep Link **`fitnesstracker://tracking`** vào payload thông báo. | Tạo/bật/tắt/xóa được nhiều vùng Geofence trên bản đồ; khi đi vào/dừng/ra vùng ở chế độ nền, thông báo nổ đúng tên vùng, lưu log vào SQLite và bấm vào thông báo mở thẳng màn Tracking. |
-| **TV3** *(`Nam Trung` · Dashboard, Goals & Permissions)* | **`feat/week2-dashboard-goals`** | `src/screens/home/HomeDashboardScreen.tsx`<br>`src/screens/home/GoalSettingScreen.tsx`<br>`src/services/permissions/permissionHelper.ts`<br>`src/navigation/types.ts` & `MainTabNavigator.tsx` | - Hoàn thiện `HomeDashboardScreen.tsx` nối dữ liệu thật từ `localDb.ts` (`getDashboardSummary`, `getRecentGeofenceEvents`) qua **TanStack Query**: lời chào theo buổi, vòng tiến độ km tuần so với `weeklyGoalKm`, tổng Calo & thời gian hôm nay, nút *Bắt đầu nhanh* chọn sẵn môn sang tab Tracking, 3 sự kiện Geofence gần nhất.<br>- Xây dựng **`GoalSettingScreen.tsx`** dùng **React Hook Form + Zod** + **`usePreventRemove`** (cảnh báo khi `isDirty`) để cập nhật `weeklyGoalKm`, `weightKg`, `heightCm` $\to$ lưu `upsertUserProfile` vào SQLite và đồng bộ lên Supabase `profiles`.<br>- Viết **`permissionHelper.ts`** xin quyền theo ngữ cảnh (chỉ hỏi Location / Background Location / Notification khi người dùng vào tính năng liên quan, kèm hộp thoại giải thích và nút `Linking.openSettings()` nếu bị từ chối vĩnh viễn). | Số liệu Home Dashboard cập nhật khớp 100% ngay sau khi kết thúc buổi tập; sửa mục tiêu tuần đổi vòng tiến độ tức thì; từ chối quyền có nút mở thẳng Cài đặt hệ thống. |
-| **TV4 — Trí Thiện** *(`Tri Thien` · Realtime, Testing Pyramid & i18n)* | **`feat/week2-realtime-tests`** | `src/services/api/cloudSyncService.ts`<br>`src/locales/vi.json` & `src/locales/en.json`<br>`tests/run_all_tests.js`<br>`jest.config.js` & `tests/*.test.ts(x)` | - Tích hợp **Supabase Realtime** trong `cloudSyncService.ts` (`supabase.channel(...)` lắng nghe `workouts`/`geofences` theo `user_id`) để tự động đồng bộ & `invalidateUserFitnessQueries(uid)` khi có thay đổi từ cloud.<br>- Cài đặt & cấu hình **`jest-expo` + `@testing-library/react-native`** (chuẩn bị Testing Pyramid cho Slide 09) chạy song song với `tests/run_all_tests.js`.<br>- Bổ sung bộ Unit Test cho toàn bộ logic Tuần 2: `fitnessCalculator.ts`, `MultiGeofenceManager` (đa vùng giao nhau), `authSchemas.ts`, `scrubText`, `RequestRaceGuard` và test dọn cache khi Logout.<br>- Rà soát & bổ sung toàn bộ key dịch `VI / EN` cho các màn Tuần 2 (`GeofenceManagerScreen`, `GoalSettingScreen`, Permission dialogs) bảo đảm 2 test kiểm tra parity i18n tiếp tục pass. | `npm test` đạt **`≥ 90` test cases** xanh toàn bộ + chạy được `npx jest`; thêm/xóa dữ liệu trên Supabase Dashboard tự cập nhật realtime về app; đổi `VI ↔ EN` chuẩn ở tất cả màn mới. |
+| **TV1 — Nhật Phi** *(`Nh4tPh1` · Lead)* | **`feat/week3-detail-replay-share`** | `src/screens/history/WorkoutDetailScreen.tsx`<br>`src/navigation/HistoryStackNavigator.tsx`<br>`src/navigation/RootNavigator.tsx`<br>`src/navigation/linkingConfig.ts` & `types.ts` | - Cài tập trung gói Tuần 3 (`expo-image-picker`, `expo-image`, `expo-clipboard`, `jest-expo`, `@testing-library/react-native`) lên `main` + build lại Dev Client `.apk`.<br>- Xây dựng **`WorkoutDetailScreen.tsx`** (đặt ngoài Tabs ở `RootNavigator` để ẩn Bottom Tab Bar khi xem chi tiết, nhận `workoutId`): vẽ lại toàn bộ `routeSegments` trên `FitnessMapView` với `fitRoute()`.<br>- Dùng **`LayoutAnimation.configureNext`** đóng/mở danh sách chi tiết từng chặng Pause/Resume.<br>- Hiển thị ảnh check-in (`expo-image`), nút **Chia sẻ (`expo-sharing`)** & **Sao chép tóm tắt (`expo-clipboard`)**.<br>- Bổ sung Deep Link **`fitnesstracker://workout/:id`** trong `linkingConfig.ts` (fallback an toàn nếu ID không tồn tại). | Chạm vào 1 buổi tập từ Lịch sử hoặc mở deep link `fitnesstracker://workout/<id>` xem lại đúng lộ trình trên bản đồ; đóng/mở danh sách chặng mượt; bấm Chia sẻ & Sao chép hoạt động chuẩn. |
+| **TV2** *(`FireceSpy` · History UX & Swipe Undo)* | **`feat/week3-history-ux-swipe-undo`** | `src/screens/history/WorkoutHistoryScreen.tsx`<br>`src/components/WorkoutCard.tsx`<br>`src/components/SwipeableWorkoutRow.tsx`<br>`src/components/FilterBottomSheet.tsx` | - Tối ưu danh sách Lịch sử (`FlatList` có **`getItemLayout`** / **`React.memo(WorkoutCard)`** + `onEndReached` pagination có guard).<br>- Thêm thanh tìm kiếm **debounce 300ms** + **`FilterBottomSheet`** lọc theo môn (`ALL/WALK/RUN/BIKE`) và mốc thời gian (giữ nguyên filter cũ nếu user bấm Cancel/Back).<br>- Hiện thực **Swipe-to-Delete kèm thanh Undo 5 giây** (`react-native-gesture-handler` + `react-native-reanimated`): vuốt để gọi `softDeleteWorkout` ngay trên UI, hiện snackbar đếm 5s cho phép bấm *Hoàn tác* (`restoreWorkout`), hết 5s mới đồng bộ xóa mềm lên Supabase qua `cloudSyncService.ts`. | Cuộn mượt với $> 100$ bản ghi; lọc & tìm kiếm không giật; vuốt xóa hiện thanh Hoàn tác 5 giây hoạt động đúng cả khi bấm Undo lẫn khi để tự xác nhận sync. |
+| **TV3** *(`Nam Trung` · Media, Camera & Settings)* | **`feat/week3-profile-camera-settings`** | `src/services/media/mediaStorage.ts`<br>`src/screens/profile/ProfileScreen.tsx`<br>`src/screens/profile/SettingsScreen.tsx` (hoặc tích hợp stack Profile)<br>`src/modules/gps/MapScreen.js` *(chỉ gắn nút đính kèm ảnh Check-in sau khi kết thúc)* | - Xây dựng **`mediaStorage.ts`** dùng `expo-image-picker` + **`ImagePicker.getPendingResultAsync()`** (khôi phục nếu Android kill activity khi mở Camera) và copy ảnh từ `cache` sang **`Paths.document`** (`expo-file-system` SDK 58) để lưu bền vững.<br>- Gắn tính năng đổi **Avatar** ở `ProfileScreen.tsx` (chụp Camera hoặc chọn Thư viện, hiển thị bằng `expo-image`) và gắn tùy chọn đính kèm **ảnh Check-in buổi tập** (`photoLocalUri`) khi lưu Workout.<br>- Bổ sung phần **Cài đặt nâng cao**: Bottom Sheet chọn ngôn ngữ `VI/EN`, GPS mode mặc định (`HIGH_ACCURACY`/`BALANCED_POWER`), nút mở `Battery Benchmark` / `Diagnostics`. | Chụp/chọn Avatar và ảnh Check-in buổi tập xong, tắt hẳn app / xóa cache hệ thống mở lại ảnh vẫn còn nguyên; đổi GPS mặc định & ngôn ngữ cập nhật tức thì. |
+| **TV4 — Trí Thiện** *(`Tri Thien` · Analytics, Skeleton & Testing Pyramid)* | **`feat/week3-analytics-testing-pyramid`** | `src/screens/history/AnalyticsScreen.tsx`<br>`src/components/SkeletonLoader.tsx`<br>`jest.config.js` & `tests/jest/*.test.tsx`<br>`.maestro/workout_flow.yaml`<br>`src/locales/vi.json` & `en.json` | - Xây dựng **`AnalyticsScreen.tsx`** (gắn nút mở từ History hoặc Home): thống kê 7 ngày / 4 tuần (tổng Km, Calo, Thời gian) + tỷ trọng `WALK / RUN / BIKE` đọc từ `localDb.ts`, có **`SkeletonLoader`** (timeout $\to$ Error + Retry) và Empty State.<br>- Hoàn thiện **Testing Pyramid (Slide 09)**: cấu hình `jest-expo` + `@testing-library/react-native` v14, viết **Component Test** (`getByRole`, `accessibilityState`) cho `LoginScreen`/`GoalSettingScreen`/`WorkoutCard` + **Integration Test** (mock repository test Loading / Empty / Error+Retry / Stale race).<br>- Tạo sẵn kịch bản E2E **Maestro** (`.maestro/workout_flow.yaml`) + cập nhật đầy đủ key `VI/EN` phát sinh ở Tuần 3. | Biểu đồ Analytics khớp 100% SQLite, không tràn chữ trên màn nhỏ; `npm test` + `npx jest` pass 100%; có sẵn file `.maestro/workout_flow.yaml` và test i18n parity vẫn xanh. |
 
-> **🎯 Mốc Nghiệm thu Cuối Tuần 2 (Cuối Ngày 14):**  
-> Chạy khép kín trên điện thoại Android (`.apk` dev): *Đăng nhập $\to$ Đặt mục tiêu ở `GoalSettingScreen` $\to$ Tạo Geofence mới trên `GeofenceManagerScreen` $\to$ Đi bộ/GPX ở `MapScreen` (tự chuyển mode pin + rung Haptics) $\to$ Bấm Kết thúc lưu SQLite + Sync Supabase $\to$ Dashboard & History cập nhật tức thì* — đồng thời **`npx tsc --noEmit` + `npm test` + `npx jest` pass 100%**.
+> **⚠️ SCOPE FREEZE (Cuối Ngày 21 — Kết thúc Tuần 3):**  
+> Sau khi merge đủ 4 nhánh Tuần 3 vào `main`, **ngừng thêm tính năng mới**. Toàn bộ Tuần 4 dành cho: **Build kép `.apk` (`preview`) + `.aab` (`production`), kiểm thử `.aab` bằng `bundletool`, Profiling React DevTools & Heap Snapshot (Slide 09), chạy Maestro + test thực địa, hoàn thiện Báo cáo & Slide bảo vệ**.
 
 ---
 
