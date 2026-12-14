@@ -31,6 +31,7 @@ const mockState = {
   stoppedTasks: [],
   writtenFiles: [],
   sharedFiles: [],
+  secureStore: {},
 };
 
 function createNativeMocks(mockAppState = { currentState: 'background' }) {
@@ -68,6 +69,7 @@ function createNativeMocks(mockAppState = { currentState: 'background' }) {
     },
     'expo-notifications': {
       AndroidImportance: { HIGH: 5 },
+      AndroidNotificationVisibility: { PRIVATE: 0, PUBLIC: 1, SECRET: -1 },
       setNotificationHandler: () => {},
       setNotificationChannelAsync: async () => {},
       getPermissionsAsync: async () => ({ status: 'granted' }),
@@ -98,9 +100,25 @@ function createNativeMocks(mockAppState = { currentState: 'background' }) {
       },
     },
     'expo-secure-store': {
-      getItemAsync: async () => null,
-      setItemAsync: async () => {},
-      deleteItemAsync: async () => {},
+      getItemAsync: async (key) => mockState.secureStore[key] ?? null,
+      setItemAsync: async (key, val) => {
+        mockState.secureStore[key] = val;
+      },
+      deleteItemAsync: async (key) => {
+        delete mockState.secureStore[key];
+      },
+    },
+    'expo-sqlite': {
+      openDatabaseAsync: async () => {
+        const { DatabaseSync } = require('node:sqlite');
+        const db = new DatabaseSync(':memory:');
+        return {
+          execAsync: async (sql) => db.exec(sql),
+          runAsync: async (sql, ...params) => db.prepare(sql).run(...params),
+          getFirstAsync: async (sql, ...params) => db.prepare(sql).get(...params) ?? null,
+          getAllAsync: async (sql, ...params) => db.prepare(sql).all(...params),
+        };
+      },
     },
     'expo-haptics': {
       impactAsync: async () => {},
@@ -343,9 +361,25 @@ async function runTests() {
   assert(detectGeofenceEntry(false, true) === true, 'detectGeofenceEntry works');
   assert(detectGeofenceExit(true, false) === true, 'detectGeofenceExit works');
 
-  console.log('\n📦 TEST GROUP 3: Background Task Geofencing & Notifications');
+  console.log('\n📦 TEST GROUP 3: Background Task Multi-Geofencing, SQLite Events & Deep Link');
 
-  uitGeofenceMonitor.reset();
+  const { multiGeofenceManager } = load(
+    path.join(PROJECT_DIR, 'src/modules/geofencing/geofenceEngine.js')
+  );
+  const bgLocalDb = load(path.join(PROJECT_DIR, 'src/services/database/localDb.ts'));
+  multiGeofenceManager.clear();
+
+  // Seed active cached session so backgroundTask restores MultiGeofenceManager + UIT default zone
+  mockState.secureStore.fitnesstracker_session_v1 = JSON.stringify({
+    uid: 'test_w2_user',
+    email: 'tv2@uit.edu.vn',
+    displayName: 'TV2 Runner',
+    weightKg: 65,
+    heightCm: 170,
+    weeklyGoalKm: 20,
+    isOfflineMode: true,
+  });
+
   const bgLocationFn = mockState.taskCallbacks[bgMod.BACKGROUND_LOCATION_TASK];
   const bgGeofenceFn = mockState.taskCallbacks[bgMod.BACKGROUND_GEOFENCE_TASK];
 
@@ -355,7 +389,7 @@ async function runTests() {
   mockAppState.currentState = 'active';
   await bgLocationFn({ data: { locations: [{ coords: inside, timestamp: 500 }] } });
   assert(
-    uitGeofenceMonitor.confirmedInside === null && mockState.scheduledNotifications.length === 0,
+    mockState.scheduledNotifications.length === 0,
     'BACKGROUND_LOCATION_TASK skips evaluation while Foreground AppState is active'
   );
 
@@ -366,14 +400,17 @@ async function runTests() {
 
   assert(
     mockState.scheduledNotifications.length === 1 &&
-      mockState.scheduledNotifications[0].content.title.includes('Đã đến khuôn viên UIT'),
-    'Background task automatically fires ENTER local notification without MapScreen active'
+      mockState.scheduledNotifications[0].content.title.includes('Đã vào vùng địa lý') &&
+      mockState.scheduledNotifications[0].content.data?.url === 'fitnesstracker://tracking' &&
+      mockState.scheduledNotifications[0].content.data?.eventType === 'ENTER',
+    'Background task automatically fires privacy-safe ENTER notification with tracking deep link'
   );
 
-  await bgGeofenceFn({ data: { eventType: 1, region: { identifier: UIT_GEOFENCE.id } } });
+  const seededZoneId = `test_w2_user_${UIT_GEOFENCE.id}`;
+  await bgGeofenceFn({ data: { eventType: 1, region: { identifier: seededZoneId } } });
   assert(
     mockState.scheduledNotifications.length === 1,
-    'Native Geofence Enter deduplicates notification already fired by background tracker'
+    'Native Geofence Enter deduplicates notification already fired by MultiGeofenceManager'
   );
 
   const freshMonitor = new GeofenceMonitor(UIT_GEOFENCE);
@@ -387,7 +424,8 @@ async function runTests() {
   await bgLocationFn({ data: { locations: [{ coords: inside, timestamp: 38000 }] } });
   assert(
     mockState.scheduledNotifications.length === 2 &&
-      mockState.scheduledNotifications[1].content.title.includes('DWELL'),
+      mockState.scheduledNotifications[1].content.title.includes('Đang ở trong vùng địa lý') &&
+      mockState.scheduledNotifications[1].content.data?.eventType === 'DWELL',
     'Background task automatically fires DWELL notification after staying 30s inside'
   );
 
@@ -395,9 +433,22 @@ async function runTests() {
   await bgLocationFn({ data: { locations: [{ coords: outside175m, timestamp: 40000 }] } });
   assert(
     mockState.scheduledNotifications.length === 3 &&
-      mockState.scheduledNotifications[2].content.title.includes('Đã rời khuôn viên UIT'),
+      mockState.scheduledNotifications[2].content.title.includes('Đã rời vùng địa lý') &&
+      mockState.scheduledNotifications[2].content.data?.eventType === 'EXIT',
     'Background task automatically fires EXIT local notification'
   );
+
+  const persistedBgEvents = await bgLocalDb.getRecentGeofenceEvents('test_w2_user', 10);
+  assert(
+    persistedBgEvents.length === 3 &&
+      persistedBgEvents.some((e) => e.eventType === 'ENTER') &&
+      persistedBgEvents.some((e) => e.eventType === 'DWELL') &&
+      persistedBgEvents.some((e) => e.eventType === 'EXIT'),
+    'Background MultiGeofence task persists ENTER, DWELL and EXIT events into SQLite'
+  );
+
+  await bgMod.stopBackgroundTask();
+  delete mockState.secureStore.fitnesstracker_session_v1;
 
   console.log('\n📦 TEST GROUP 4: Battery Optimizer & MetricsLogger (SDK 58)');
 

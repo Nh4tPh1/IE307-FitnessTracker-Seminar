@@ -1,6 +1,6 @@
 import { UIT_GEOFENCE } from '../../config/geofenceConfig';
 import { calculateDistance } from './geoFenceHelper';
-
+import { getGeofencesForUser } from '../../services/database/localDb';
 /**
  * Kiểm tra vị trí hiện tại so với vùng Geofence.
  * Hỗ trợ lọc sai số GPS (maxAccuracyMeters) và vùng đệm chống rung biên (hysteresisMeters).
@@ -328,3 +328,395 @@ export class GeofenceMonitor {
 }
 
 export const uitGeofenceMonitor = new GeofenceMonitor(UIT_GEOFENCE);
+
+/**
+ * Các thông số mặc định của hệ thống Multi Geofence.
+ * Có thể ghi đè khi khởi tạo MultiGeofenceManager.
+ */
+const MULTI_GEOFENCE_DEFAULTS = {
+  hysteresisMeters: 15,
+  maxAccuracyMeters: 45,
+  confirmSamples: 2,
+  dwellTimeMs: 30000,
+  dedupeWindowMs: 10000,
+};
+
+/**
+ * Chuẩn hóa ID Geofence.
+ */
+function getGeofenceId(geofence) {
+  const id = geofence?.id ?? geofence?.geofenceId;
+
+  return id === null || id === undefined
+    ? null
+    : String(id);
+}
+
+/**
+ * Kiểm tra Geofence có đang được bật hay không.
+ * Hỗ trợ cả boolean và giá trị SQLite 0/1.
+ */
+function isGeofenceEnabled(geofence) {
+  return geofence?.enabled !== false &&
+    geofence?.enabled !== 0;
+}
+
+/**
+ * So sánh cấu hình để quyết định có thể giữ lại Monitor cũ không.
+ * Nếu cấu hình ảnh hưởng đến xử lý GPS thay đổi,
+ * cần tạo Monitor mới để tránh sử dụng trạng thái cũ.
+ */
+function hasSameMonitorConfiguration(
+  previous,
+  next,
+  options = {}
+) {
+  const getConfig = (geofence) => ({
+    latitude: Number(geofence.latitude),
+    longitude: Number(geofence.longitude),
+    radius: Number(geofence.radius),
+
+    hysteresisMeters:
+      options.hysteresisMeters ??
+      geofence.hysteresisMeters ??
+      MULTI_GEOFENCE_DEFAULTS.hysteresisMeters,
+
+    maxAccuracyMeters:
+      options.maxAccuracyMeters ??
+      geofence.maxAccuracyMeters ??
+      MULTI_GEOFENCE_DEFAULTS.maxAccuracyMeters,
+
+    confirmSamples:
+      options.confirmSamples ??
+      geofence.confirmSamples ??
+      MULTI_GEOFENCE_DEFAULTS.confirmSamples,
+
+    dwellTimeMs:
+      options.dwellTimeMs ??
+      geofence.dwellTimeMs ??
+      MULTI_GEOFENCE_DEFAULTS.dwellTimeMs,
+
+    enabled: isGeofenceEnabled(geofence),
+  });
+
+  return JSON.stringify(getConfig(previous)) ===
+    JSON.stringify(getConfig(next));
+}
+
+/**
+ * MULTI GEOFENCE MANAGER
+ *
+ * Quản lý nhiều Geofence cùng lúc.
+ * Mỗi geofenceId có một GeofenceMonitor riêng.
+ */
+export class MultiGeofenceManager {
+  constructor(options = {}) {
+    this.options = {
+      ...options,
+    };
+
+    // Mỗi Geofence được lưu theo ID.
+    this.geofences = new Map();
+
+    // Mỗi Geofence có một Monitor độc lập.
+    this.monitors = new Map();
+
+    this.userId = null;
+
+    // Cho phép thay thế loader khi kiểm thử.
+    this.geofenceLoader =
+      options.geofenceLoader ?? getGeofencesForUser;
+  }
+
+  /**
+   * Nạp tất cả Geofence từ SQLite theo UID.
+   */
+  async loadGeofences(userId) {
+    if (!userId) {
+      throw new Error('Thiếu userId khi tải Geofence.');
+    }
+
+    // Xóa dữ liệu của tài khoản cũ trước khi tải tài khoản mới.
+    if (this.userId !== null && this.userId !== userId) {
+      this.clear();
+    }
+
+    const records = await this.geofenceLoader(userId);
+
+    this.userId = userId;
+
+    this.setGeofences(
+      Array.isArray(records) ? records : []
+    );
+
+    return this.getGeofences();
+  }
+
+  /**
+   * Đồng bộ danh sách Geofence vào bộ nhớ.
+   *
+   * Giữ lại Monitor cũ nếu cấu hình không thay đổi.
+   * Tạo Monitor mới nếu Geofence mới hoặc cấu hình thay đổi.
+   */
+  setGeofences(records = []) {
+    if (!Array.isArray(records)) {
+      throw new TypeError(
+        'Danh sách Geofence phải là một mảng.'
+      );
+    }
+
+    const nextGeofences = new Map();
+    const nextMonitors = new Map();
+
+    for (const geofence of records) {
+      const id = getGeofenceId(geofence);
+
+      if (!id) {
+        throw new Error(
+          'Geofence phải có ID hợp lệ.'
+        );
+      }
+
+      if (nextGeofences.has(id)) {
+        throw new Error(
+          `Trùng geofenceId: ${id}`
+        );
+      }
+
+      nextGeofences.set(id, geofence);
+
+      const oldGeofence = this.geofences.get(id);
+      const oldMonitor = this.monitors.get(id);
+
+      const canReuse =
+        oldGeofence &&
+        oldMonitor &&
+        hasSameMonitorConfiguration(
+          oldGeofence,
+          geofence,
+          this.options
+        );
+
+      if (canReuse) {
+        // Giữ trạng thái Monitor nhưng cập nhật dữ liệu Geofence mới.
+        oldMonitor.geofence = geofence;
+
+        nextMonitors.set(id, oldMonitor);
+      } else {
+        nextMonitors.set(
+          id,
+          new GeofenceMonitor(
+            geofence,
+            this.options
+          )
+        );
+      }
+    }
+
+    // Những Geofence không còn trong records
+    // sẽ tự động bị loại khỏi bộ nhớ.
+    this.geofences = nextGeofences;
+    this.monitors = nextMonitors;
+
+    return this.getGeofences();
+  }
+
+  /**
+   * Lấy toàn bộ Geofence đang được quản lý.
+   */
+  getGeofences() {
+    return Array.from(this.geofences.values());
+  }
+
+  /**
+   * Lấy trạng thái của một Geofence.
+   */
+  getGeofenceState(geofenceId) {
+    const id = String(geofenceId);
+
+    const geofence = this.geofences.get(id);
+    const monitor = this.monitors.get(id);
+
+    if (!geofence || !monitor) {
+      return null;
+    }
+
+    return {
+      geofenceId: id,
+      enabled: isGeofenceEnabled(geofence),
+      confirmedInside:
+        monitor.confirmedInside === true,
+      initialized:
+        monitor.confirmedInside !== null,
+      pendingTransition:
+        monitor.pendingState !== null,
+      pendingCount: monitor.pendingCount,
+      enteredAt: monitor.enteredAt,
+      dwellTriggered: monitor.dwellTriggered,
+      dwellDurationMs:
+        monitor.getDwellDuration(),
+      lastDistance: monitor.lastDistance,
+      lastAccuracy: monitor.lastAccuracy,
+      ignoredCount: monitor.ignoredCount,
+    };
+  }
+
+  /**
+   * Xử lý một mẫu GPS cho tất cả Geofence đang bật.
+   *
+   * Mỗi kết quả đều chứa geofenceId.
+   */
+  processLocationSample(
+    location,
+    timestamp = Date.now()
+  ) {
+    const results = [];
+
+    for (const [
+      geofenceId,
+      geofence,
+    ] of this.geofences.entries()) {
+
+      // Bỏ qua Geofence đã tắt.
+      if (!isGeofenceEnabled(geofence)) {
+        continue;
+      }
+
+      const monitor =
+        this.monitors.get(geofenceId);
+
+      if (!monitor) {
+        continue;
+      }
+
+      const result = monitor.evaluate(
+        location,
+        timestamp
+      );
+
+      results.push({
+        geofenceId,
+        geofence,
+        ...result,
+      });
+    }
+
+    return results;
+  }
+
+  /**
+   * Xử lý Native Geofence Event.
+   * Sự kiện chỉ cập nhật đúng Monitor của geofenceId.
+   */
+  applyNativeGeofenceEvent(
+    geofenceId,
+    nativeEventType,
+    timestamp = Date.now(),
+    dedupeWindowMs =
+      this.options.dedupeWindowMs ??
+      MULTI_GEOFENCE_DEFAULTS.dedupeWindowMs
+  ) {
+    const id = String(geofenceId);
+
+    const geofence = this.geofences.get(id);
+    const monitor = this.monitors.get(id);
+
+    if (!geofence || !monitor) {
+      return {
+        geofenceId: id,
+        event: null,
+        duplicate: false,
+        ignored: true,
+        reason: 'UNKNOWN_GEOFENCE',
+      };
+    }
+
+    if (!isGeofenceEnabled(geofence)) {
+      return {
+        geofenceId: id,
+        event: null,
+        duplicate: false,
+        ignored: true,
+        reason: 'GEOFENCE_DISABLED',
+      };
+    }
+
+    return {
+      geofenceId: id,
+      ...monitor.applyNativeGeofenceEvent(
+        nativeEventType,
+        timestamp,
+        dedupeWindowMs
+      ),
+    };
+  }
+
+  /**
+   * Cập nhật một Geofence trong bộ nhớ.
+   * Nên gọi sau khi SQLite upsert thành công.
+   */
+  upsertGeofence(geofence) {
+    const id = getGeofenceId(geofence);
+
+    if (!id) {
+      throw new Error(
+        'Geofence cần có ID hợp lệ.'
+      );
+    }
+
+    const records = this.getGeofences().filter(
+      (item) => getGeofenceId(item) !== id
+    );
+
+    records.push(geofence);
+
+    this.setGeofences(records);
+
+    return this.getGeofenceState(id);
+  }
+
+  /**
+   * Xóa một Geofence khỏi bộ nhớ.
+   * Nên gọi sau khi SQLite delete thành công.
+   */
+  removeGeofence(geofenceId) {
+    const id = String(geofenceId);
+
+    this.geofences.delete(id);
+    this.monitors.delete(id);
+  }
+
+  /**
+   * Reset trạng thái một Geofence.
+   */
+  resetGeofence(geofenceId) {
+    const monitor =
+      this.monitors.get(String(geofenceId));
+
+    if (monitor) {
+      monitor.reset();
+    }
+  }
+
+  /**
+   * Reset toàn bộ trạng thái theo dõi.
+   */
+  resetAll() {
+    for (const monitor of this.monitors.values()) {
+      monitor.reset();
+    }
+  }
+
+  /**
+   * Xóa toàn bộ danh sách và trạng thái.
+   */
+  clear() {
+    this.userId = null;
+    this.geofences.clear();
+    this.monitors.clear();
+  }
+}
+
+// Singleton sử dụng chung trong ứng dụng.
+export const multiGeofenceManager =
+  new MultiGeofenceManager();

@@ -8,6 +8,7 @@ export type MainTabParamList = {
   Tracking: { activityType?: 'WALK' | 'RUN' | 'BIKE' } | undefined;
   History: undefined;
   Profile: undefined;
+  Geofences: undefined;
 };
 
 export type RootStackParamList = {

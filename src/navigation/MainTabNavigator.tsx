@@ -10,7 +10,7 @@ import MapScreen from '../modules/gps/MapScreen';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { useTranslation } from '../store/useSettingsStore';
 import { colors } from '../theme/tokens';
-
+import GeofenceManagerScreen from '../screens/tracking/GeofenceManagerScreen';
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
 function TrackingScreenWrapper() {
@@ -43,6 +43,7 @@ export default function MainTabNavigator() {
             Home: ['home', 'home-outline'],
             Tracking: ['navigate', 'navigate-outline'],
             History: ['list', 'list-outline'],
+            Geofences: ['map', 'map-outline'],
             Profile: ['person', 'person-outline'],
           };
           const [activeIcon, inactiveIcon] = iconMap[route.name];
@@ -70,6 +71,14 @@ export default function MainTabNavigator() {
         component={ProfileScreen}
         options={{ title: t('tabs.profile') }}
       />
+      <Tab.Screen
+        name="Geofences"
+        component={GeofenceManagerScreen}
+        options={{
+          title: t('tabs.geofences'),
+          headerShown: false,
+        }}
+      />      
     </Tab.Navigator>
   );
 }

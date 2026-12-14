@@ -17,6 +17,7 @@
     "home": "Home",
     "tracking": "Track",
     "history": "History",
+    "geofences": "Zones",
     "profile": "Profile"
   },
   "auth": {
