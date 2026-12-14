@@ -42,12 +42,15 @@ function createNativeMocks(mockAppState = { currentState: 'background' }) {
       }),
       Platform: { OS: 'android' },
       Alert: { alert: () => {} },
+      Linking: { openSettings: async () => {} },
     },
     'expo-location': {
       Accuracy: { Balanced: 3, High: 4, BestForNavigation: 6 },
       GeofencingEventType: { Enter: 1, Exit: 2 },
-      requestForegroundPermissionsAsync: async () => ({ status: 'granted' }),
-      requestBackgroundPermissionsAsync: async () => ({ status: 'granted' }),
+      getForegroundPermissionsAsync: async () => ({ status: 'granted', canAskAgain: true }),
+      getBackgroundPermissionsAsync: async () => ({ status: 'granted', canAskAgain: true }),
+      requestForegroundPermissionsAsync: async () => ({ status: 'granted', canAskAgain: true }),
+      requestBackgroundPermissionsAsync: async () => ({ status: 'granted', canAskAgain: true }),
       startLocationUpdatesAsync: async (name, opts) => {
         mockState.startedLocationUpdates.push({ name, opts });
       },
@@ -1285,6 +1288,138 @@ async function runTests() {
       storeAfterReset.sessionSteps === 0,
     'useTrackingStore manages activityType, recording state, steps and telemetry reset'
   );
+
+  // =========================================================================
+  // TEST GROUP 10: Week 2 TV3 Dashboard, Goals & Contextual Permissions
+  // =========================================================================
+  console.log('\n🏠 TEST GROUP 10: Week 2 TV3 Dashboard, Goals & Contextual Permissions...');
+
+  const { goalSettingSchema } = load(
+    path.join(PROJECT_DIR, 'src/screens/auth/authSchemas.ts')
+  );
+  const { requestPermissionWithContext } = load(
+    path.join(PROJECT_DIR, 'src/services/permissions/permissionHelper.ts')
+  );
+  const { updateProfileMetrics } = load(
+    path.join(PROJECT_DIR, 'src/services/api/authService.ts')
+  );
+  const tv3Db = load(path.join(PROJECT_DIR, 'src/services/database/localDb.ts'));
+
+  assert(
+    goalSettingSchema.safeParse({
+      displayName: 'Nam Trung',
+      weightKg: '68',
+      heightCm: '172',
+      weeklyGoalKm: '35',
+    }).success === true &&
+      goalSettingSchema.safeParse({
+        displayName: 'A',
+        weightKg: 10,
+        heightCm: 170,
+        weeklyGoalKm: 500,
+      }).success === false,
+    'goalSettingSchema coerces valid numeric strings and rejects out-of-range metrics'
+  );
+
+  // Already granted -> zero dialogs
+  let alertCount = 0;
+  const alreadyGranted = await requestPermissionWithContext(
+    'location_foreground',
+    { showRationale: true },
+    {
+      locationApi: {
+        getForegroundPermissionsAsync: async () => ({ status: 'granted', canAskAgain: true }),
+        requestForegroundPermissionsAsync: async () => ({ status: 'granted', canAskAgain: true }),
+        getBackgroundPermissionsAsync: async () => ({ status: 'granted', canAskAgain: true }),
+        requestBackgroundPermissionsAsync: async () => ({ status: 'granted', canAskAgain: true }),
+      },
+      alertFn: () => {
+        alertCount += 1;
+      },
+    }
+  );
+  assert(
+    alreadyGranted.granted === true && alertCount === 0,
+    'Contextual permission returns immediately when already granted without extra prompts'
+  );
+
+  // Rationale -> OS request -> granted
+  let osAsked = false;
+  const rationaleGranted = await requestPermissionWithContext(
+    'location_foreground',
+    { showRationale: true },
+    {
+      locationApi: {
+        getForegroundPermissionsAsync: async () => ({ status: 'undetermined', canAskAgain: true }),
+        requestForegroundPermissionsAsync: async () => {
+          osAsked = true;
+          return { status: 'granted', canAskAgain: true };
+        },
+        getBackgroundPermissionsAsync: async () => ({ status: 'granted', canAskAgain: true }),
+        requestBackgroundPermissionsAsync: async () => ({ status: 'granted', canAskAgain: true }),
+      },
+      alertFn: (_title, _msg, buttons) => {
+        buttons?.[1]?.onPress?.();
+      },
+    }
+  );
+  assert(
+    rationaleGranted.granted === true && osAsked === true,
+    'Contextual permission shows rationale before requesting OS permission'
+  );
+
+  // Permanently denied -> opens Settings dialog
+  let openedSettings = false;
+  const blockedRes = await requestPermissionWithContext(
+    'location_foreground',
+    { promptSettingsOnBlocked: true },
+    {
+      locationApi: {
+        getForegroundPermissionsAsync: async () => ({ status: 'denied', canAskAgain: false }),
+        requestForegroundPermissionsAsync: async () => ({ status: 'denied', canAskAgain: false }),
+        getBackgroundPermissionsAsync: async () => ({ status: 'denied', canAskAgain: false }),
+        requestBackgroundPermissionsAsync: async () => ({ status: 'denied', canAskAgain: false }),
+      },
+      alertFn: (_title, _msg, buttons) => {
+        buttons?.[1]?.onPress?.();
+      },
+      openSettingsFn: async () => {
+        openedSettings = true;
+      },
+    }
+  );
+  assert(
+    blockedRes.granted === false && blockedRes.openedSettings === true && openedSettings === true,
+    'Permanently denied permission prompts user and triggers Linking.openSettings'
+  );
+
+  const updatedSession = await updateProfileMetrics(
+    {
+      uid: 'tv3_goal_user',
+      email: 'tv3@uit.edu.vn',
+      displayName: 'Nam Trung',
+      weightKg: 65,
+      heightCm: 170,
+      weeklyGoalKm: 20,
+      isOfflineMode: true,
+    },
+    {
+      displayName: 'Nam Trung',
+      weightKg: 70,
+      heightCm: 175,
+      weeklyGoalKm: 42,
+    }
+  );
+  const storedTv3Profile = await tv3Db.getUserProfile('tv3_goal_user');
+  assert(
+    updatedSession.weeklyGoalKm === 42 &&
+      updatedSession.weightKg === 70 &&
+      storedTv3Profile?.weeklyGoalKm === 42 &&
+      storedTv3Profile?.heightCm === 175 &&
+      Boolean(mockState.secureStore.fitnesstracker_session_v1),
+    'updateProfileMetrics updates SQLite user_profiles, SecureStore session and returns updated metrics'
+  );
+  delete mockState.secureStore.fitnesstracker_session_v1;
 
   console.log('\n====================================================');
   console.log(`📊 TEST SUITE SUMMARY: ${passed} PASSED, ${failed} FAILED`);

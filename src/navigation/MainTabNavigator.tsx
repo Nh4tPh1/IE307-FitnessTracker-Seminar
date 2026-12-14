@@ -3,7 +3,7 @@ import { useWindowDimensions } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList } from './types';
-import HomeDashboardScreen from '../screens/home/HomeDashboardScreen';
+import HomeStackNavigator from './HomeStackNavigator';
 import WorkoutHistoryScreen from '../screens/history/WorkoutHistoryScreen';
 import ProfileScreen from '../screens/profile/ProfileScreen';
 import MapScreen from '../modules/gps/MapScreen';
@@ -53,8 +53,8 @@ export default function MainTabNavigator() {
     >
       <Tab.Screen
         name="Home"
-        component={HomeDashboardScreen}
-        options={{ title: t('tabs.home') }}
+        component={HomeStackNavigator}
+        options={{ title: t('tabs.home'), headerShown: false }}
       />
       <Tab.Screen
         name="Tracking"

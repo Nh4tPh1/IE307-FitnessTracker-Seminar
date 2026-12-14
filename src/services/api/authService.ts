@@ -263,6 +263,64 @@ export async function registerWithEmail(
 
 
 
+export async function updateProfileMetrics(
+  currentUser: AuthSessionBundle,
+  updates: {
+    displayName: string;
+    weightKg: number;
+    heightCm: number;
+    weeklyGoalKm: number;
+  }
+): Promise<AuthSessionBundle> {
+  await initLocalDb();
+  const existing = await getUserProfile(currentUser.uid);
+  const now = Date.now();
+  const cleanName = updates.displayName.trim() || currentUser.displayName;
+
+  await upsertUserProfile({
+    uid: currentUser.uid,
+    email: currentUser.email,
+    displayName: cleanName,
+    weightKg: updates.weightKg,
+    heightCm: updates.heightCm,
+    weeklyGoalKm: updates.weeklyGoalKm,
+    avatarLocalUri: existing?.avatarLocalUri ?? null,
+    updatedAt: now,
+  });
+
+  if (!currentUser.isOfflineMode && isSupabaseConfigured()) {
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      try {
+        await supabase.from('profiles').upsert(
+          {
+            uid: currentUser.uid,
+            email: currentUser.email,
+            display_name: cleanName,
+            weight_kg: updates.weightKg,
+            height_cm: updates.heightCm,
+            weekly_goal_km: updates.weeklyGoalKm,
+            updated_at: now,
+          },
+          { onConflict: 'uid' }
+        );
+      } catch {
+        // Keep local SQLite profile update offline-safe
+      }
+    }
+  }
+
+  const nextBundle: AuthSessionBundle = {
+    ...currentUser,
+    displayName: cleanName,
+    weightKg: updates.weightKg,
+    heightCm: updates.heightCm,
+    weeklyGoalKm: updates.weeklyGoalKm,
+  };
+  await persistSecureSession(nextBundle);
+  return nextBundle;
+}
+
 export async function signInOfflineDemo(): Promise<AuthSessionBundle> {
   return hydrateProfileAndGeofence({
     uid: 'demo_uit_runner',

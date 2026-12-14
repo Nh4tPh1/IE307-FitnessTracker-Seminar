@@ -70,7 +70,10 @@
     "openTracking": "Mở bản đồ GPS",
     "eventENTER": "Vào vùng",
     "eventEXIT": "Rời vùng",
-    "eventDWELL": "Ở trong vùng"
+    "eventDWELL": "Ở trong vùng",
+    "editGoal": "Đặt mục tiêu",
+    "goalRemaining": "Còn {km} km để đạt mục tiêu tuần",
+    "goalCompleted": "🎉 Tuyệt vời! Đã hoàn thành mục tiêu tuần"
   },
   "tracking": {
     "activityWalk": "Đi bộ",
@@ -155,5 +158,28 @@
     "sentryFlushedOk": "Đã yêu cầu Sentry gửi các event đang chờ.",
     "signOut": "Đăng xuất",
     "signOutConfirm": "Đăng xuất sẽ xóa dữ liệu phiên cục bộ khỏi thiết bị. Tiếp tục?"
+  },
+  "goals": {
+    "title": "Mục tiêu & Chỉ số",
+    "subtitle": "Cân nặng & mục tiêu tuần được dùng để tính Calo (MET) và tiến độ ở Trang chủ.",
+    "metImpactNote": "Hệ thống tự động áp dụng cân nặng mới vào công thức MET cho các buổi tập tiếp theo.",
+    "unsavedTitle": "Thay đổi chưa được lưu",
+    "unsavedBody": "Bạn vừa chỉnh sửa mục tiêu nhưng chưa lưu. Bạn có chắc muốn rời khỏi màn hình?",
+    "discardChanges": "Bỏ thay đổi",
+    "savedTitle": "Đã lưu mục tiêu",
+    "savedBody": "Chỉ số cơ thể và mục tiêu tuần đã được cập nhật."
+  },
+  "permissions": {
+    "locationTitle": "Cần quyền Vị trí GPS",
+    "locationRationale": "Ứng dụng sử dụng GPS chính xác để vẽ lộ trình tập luyện và theo dõi vùng Geofence.",
+    "locationSettingsBody": "Quyền vị trí đã bị tắt trong hệ thống. Vui lòng mở Cài đặt để bật lại quyền Vị trí cho Fitness Tracker.",
+    "backgroundTitle": "Cần quyền Vị trí nền",
+    "backgroundRationale": "Cho phép nhận cảnh báo Geofence ngay cả khi tắt màn hình hoặc chuyển sang ứng dụng khác.",
+    "backgroundSettingsBody": "Hãy chọn \"Luôn cho phép\" trong Cài đặt ứng dụng để theo dõi vùng Geofence chạy nền.",
+    "notificationTitle": "Cần quyền Thông báo",
+    "notificationRationale": "Thông báo giúp cảnh báo kịp thời khi bạn vào, ở lại hoặc rời khỏi vùng Geofence.",
+    "notificationSettingsBody": "Quyền thông báo đang bị chặn. Vui lòng bật lại trong Cài đặt thiết bị.",
+    "allowAction": "Cho phép",
+    "openSettings": "Mở Cài đặt"
   }
 }
