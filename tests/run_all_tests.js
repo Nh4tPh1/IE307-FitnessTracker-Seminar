@@ -1061,12 +1061,153 @@ async function runTests() {
     'upsertCloudWorkouts preserves local synced=0 edits and syncUserData aborts stale races'
   );
 
+  // =========================================================================
+  // TEST GROUP 8: TV4 Supabase Realtime -> SQLite
+  // =========================================================================
+  console.log('\n📡 TEST GROUP 8: Supabase Realtime -> SQLite');
+  const { applyRealtimeChange, subscribeToUserRealtime } = load(
+    path.join(PROJECT_DIR, 'src/services/api/cloudSyncService.ts')
+  );
+  const rtRepo = {
+    upsertCloudWorkouts: repo.upsertCloudWorkouts,
+    upsertCloudGeofences: repo.upsertCloudGeofences,
+    deleteGeofence: repo.deleteGeofence,
+  };
+  const cloudWorkoutRow = (overrides) => ({
+    id: 'wrk_A_rt',
+    user_id: 'user_A',
+    activity_type: 'BIKE',
+    start_time: nowTs - 30_000,
+    end_time: nowTs - 10_000,
+    duration_sec: 20,
+    distance_meters: 300,
+    avg_pace_sec_per_km: null,
+    avg_speed_kmh: 54,
+    calories: 10,
+    gps_mode: 'Balanced',
+    route_segments_json: '[]',
+    deleted_at: null,
+    ...overrides,
+  });
+
+  // 8a. INSERT from cloud lands in SQLite; other users' rows are ignored
+  const rtInserted = await applyRealtimeChange(
+    'user_A',
+    'workouts',
+    { eventType: 'INSERT', new: cloudWorkoutRow({}), old: {} },
+    rtRepo
+  );
+  const rtForeign = await applyRealtimeChange(
+    'user_A',
+    'workouts',
+    { eventType: 'INSERT', new: cloudWorkoutRow({ id: 'wrk_B_rt', user_id: 'user_B' }), old: {} },
+    rtRepo
+  );
+  const rtRow = await repo.getWorkoutById('user_A', 'wrk_A_rt');
+  const rtLeak = await repo.getWorkoutById('user_B', 'wrk_B_rt');
+  assert(
+    rtInserted === true && rtRow?.synced === 1 && rtForeign === false && rtLeak === null,
+    'Realtime INSERT upserts the user\'s workout and ignores rows of other users'
+  );
+
+  // 8b. Soft-delete UPDATE hides the row; local unsynced edits are never overwritten
+  await applyRealtimeChange(
+    'user_A',
+    'workouts',
+    { eventType: 'UPDATE', new: cloudWorkoutRow({ deleted_at: nowTs }), old: {} },
+    rtRepo
+  );
+  await applyRealtimeChange(
+    'user_A',
+    'workouts',
+    { eventType: 'UPDATE', new: cloudWorkoutRow({ id: 'wrk_A_pending', distance_meters: 1 }), old: {} },
+    rtRepo
+  );
+  const visibleAfterRt = await repo.getWorkoutsForUser('user_A');
+  const pendingAfterRt = await repo.getWorkoutById('user_A', 'wrk_A_pending');
+  assert(
+    !visibleAfterRt.some((w) => w.id === 'wrk_A_rt') && pendingAfterRt?.distanceMeters === 999,
+    'Realtime UPDATE applies cloud soft-delete but keeps local synced=0 edits'
+  );
+
+  // 8c. Geofence UPDATE then DELETE (payload only carries the primary key)
+  const gfRow = {
+    id: 'gf_A_rt',
+    user_id: 'user_A',
+    name: 'Realtime zone',
+    latitude: 10.87,
+    longitude: 106.8,
+    radius: 120,
+    hysteresis_meters: 15,
+    dwell_time_ms: 30000,
+    enabled: true,
+    notify_on_enter: true,
+    notify_on_exit: false,
+  };
+  await applyRealtimeChange('user_A', 'geofences', { eventType: 'INSERT', new: gfRow, old: {} }, rtRepo);
+  const gfAfterInsert = (await repo.getGeofencesForUser('user_A')).some((g) => g.id === 'gf_A_rt');
+  const gfDeleted = await applyRealtimeChange(
+    'user_A',
+    'geofences',
+    { eventType: 'DELETE', new: {}, old: { id: 'gf_A_rt' } },
+    rtRepo
+  );
+  const wrkHardDelete = await applyRealtimeChange(
+    'user_A',
+    'workouts',
+    { eventType: 'DELETE', new: {}, old: { id: 'wrk_A_pending' } },
+    rtRepo
+  );
+  const gfAfterDelete = (await repo.getGeofencesForUser('user_A')).some((g) => g.id === 'gf_A_rt');
+  assert(
+    gfAfterInsert && gfDeleted && !gfAfterDelete && wrkHardDelete === false,
+    'Realtime geofence INSERT/DELETE sync to SQLite; workout hard DELETE is ignored'
+  );
+
+  // 8d. Channel wiring: per-user filter, invalidation callback, cleanup on unsubscribe
+  const bindings = [];
+  let removedChannel = null;
+  const appliedFor = [];
+  const fakeChannel = {
+    on(type, filter, cb) {
+      bindings.push({ type, filter, cb });
+      return fakeChannel;
+    },
+    subscribe() {
+      return fakeChannel;
+    },
+  };
+  const unsubscribe = subscribeToUserRealtime('user_A', {
+    supabase: {
+      channel: () => fakeChannel,
+      removeChannel: async (ch) => {
+        removedChannel = ch;
+      },
+    },
+    repo: rtRepo,
+    onApplied: (uid) => appliedFor.push(uid),
+  });
+  const workoutBinding = bindings.find((b) => b.filter.table === 'workouts');
+  workoutBinding.cb({ eventType: 'INSERT', new: cloudWorkoutRow({ id: 'wrk_A_rt2' }), old: {} });
+  await new Promise((r) => setTimeout(r, 20));
+  unsubscribe();
+  const noopUnsub = subscribeToUserRealtime('user_A', { supabase: null });
+  assert(
+    bindings.length === 2 &&
+      bindings.every((b) => b.type === 'postgres_changes' && b.filter.filter === 'user_id=eq.user_A') &&
+      appliedFor.length === 1 &&
+      appliedFor[0] === 'user_A' &&
+      removedChannel === fakeChannel &&
+      typeof noopUnsub === 'function',
+    'subscribeToUserRealtime filters by user_id, invalidates on change and removes channel on unsubscribe'
+  );
+
   memDb.close();
 
   // =========================================================================
-  // TEST GROUP 8: Week 2 TV1 Context-Aware Battery, Pedometer & Tracking Store
+  // TEST GROUP 9: Week 2 TV1 Context-Aware Battery, Pedometer & Tracking Store
   // =========================================================================
-  console.log('\n🏃 TEST GROUP 8: Week 2 TV1 Context-Aware Battery, Pedometer & Tracking...');
+  console.log('\n🏃 TEST GROUP 9: Week 2 TV1 Context-Aware Battery, Pedometer & Tracking...');
 
   const { subscribePedometerSafely } = load(
     path.join(PROJECT_DIR, 'src/modules/benchmark/batteryOptimizer.js')

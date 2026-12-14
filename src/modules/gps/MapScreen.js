@@ -4,20 +4,20 @@ import {
   Alert,
   AppState,
   Modal,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   Vibration,
   View,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, usePreventRemove } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import FitnessMapView from '../../components/FitnessMapView';
 import { ACTIVITY_LIST, ACTIVITY_TYPES } from '../../config/activityTypes';
 import { UIT_GEOFENCE } from '../../config/geofenceConfig';
-import { syncUserData, invalidateUserFitnessQueries } from '../../services/api/cloudSyncService';
+import { invalidateUserFitnessQueries, syncUserData } from '../../services/api/cloudSyncService';
 import { initLocalDb, insertWorkout } from '../../services/database/localDb';
 import { createWorkoutRecordDraft } from '../../services/database/schemaContract';
 import {
@@ -30,7 +30,7 @@ import { captureAppError } from '../../services/monitoring/sentry';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useTranslation } from '../../store/useSettingsStore';
 import { useTrackingStore } from '../../store/useTrackingStore';
-import { colors } from '../../theme/tokens';
+import { colors, radius, spacing } from '../../theme/tokens';
 import {
   dispatchGeofenceNotification,
   startBackgroundTask,
@@ -49,6 +49,8 @@ import {
   restartLocationWatcher,
 } from './LocationService';
 
+const formatMeters = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
+
 function triggerHapticImpact(style = Haptics.ImpactFeedbackStyle.Medium) {
   Haptics.impactAsync(style).catch(() => {});
 }
@@ -57,9 +59,37 @@ function triggerHapticNotice(type = Haptics.NotificationFeedbackType.Success) {
   Haptics.notificationAsync(type).catch(() => {});
 }
 
+function MapFab({ icon, label, onPress }) {
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={styles.fab}
+      onPress={onPress}
+      activeOpacity={0.8}
+    >
+      <Ionicons name={icon} size={20} color={colors.text} />
+    </TouchableOpacity>
+  );
+}
+
+function Metric({ label, value }) {
+  return (
+    <View style={styles.metric}>
+      <Text style={styles.metricValue} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text style={styles.metricLabel} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
 export default function MapScreen() {
   const navigation = useNavigation();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
 
   const user = useAuthStore((s) => s.user);
   const activityType = useTrackingStore((s) => s.activityType);
@@ -79,8 +109,6 @@ export default function MapScreen() {
 
   // Trạng thái theo dõi bài tập: 'IDLE' | 'RECORDING' | 'PAUSED'
   const [trackingStatus, setTrackingStatus] = useState('IDLE');
-
-  // Danh sách các đoạn lộ trình (mỗi lần Pause/Resume tạo một đoạn mới để không nối đường thẳng)
   const [routeSegments, setRouteSegments] = useState([]);
 
   // Các chỉ số Fitness thời gian thực
@@ -312,7 +340,7 @@ export default function MapScreen() {
     }
   );
 
-  // 1. Khởi tạo vị trí ban đầu và lắng nghe GPS liên tục
+  // 1. Khởi tạo vị trí ban đầu và bắt đầu lắng nghe GPS
   useEffect(() => {
     isMountedRef.current = true;
 
@@ -344,9 +372,7 @@ export default function MapScreen() {
       appStateSub.remove();
       pedometerSubRef.current?.remove?.();
       locationSubscription.current?.remove?.();
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-      }
+      if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [startGpsWatcher, syncUiFromMonitor, updateGeofence]);
 
@@ -410,10 +436,8 @@ export default function MapScreen() {
 
     const isSaving = newConfig.name === 'BALANCED_POWER';
     Alert.alert(
-      isSaving ? '🔋 Đã bật Tiết kiệm Pin' : '⚡ Đã bật Hiệu năng Cao',
-      isSaving
-        ? 'Tần suất GPS: 5 giây/lần, di chuyển tối thiểu 10m mới cập nhật.'
-        : 'Tần suất GPS: 1 giây/lần, độ chính xác cao nhất (High Accuracy).'
+      isSaving ? t('tracking.modeSaverTitle') : t('tracking.modeHighTitle'),
+      isSaving ? t('tracking.modeSaverBody') : t('tracking.modeHighBody')
     );
   };
 
@@ -431,14 +455,14 @@ export default function MapScreen() {
     if (currentCoords && mapRef.current?.focusPoint) {
       mapRef.current.focusPoint(currentCoords.latitude, currentCoords.longitude, 16, 600);
     } else {
-      Alert.alert('Thông báo', 'Đang cập nhật tín hiệu GPS, vui lòng đợi trong giây lát...');
+      Alert.alert(t('tracking.waitGpsTitle'), t('tracking.waitGpsBody'));
     }
   };
 
-  // 4. Điều khiển buổi tập (Haptics + Background Task + MetricsLogger)
+  // 4. Các nút điều khiển buổi tập (Haptics + Background Task + MetricsLogger)
   const handleStart = async () => {
     if (!currentCoords) {
-      Alert.alert('Chờ tín hiệu GPS', 'Đang xác định vị trí vệ tinh, vui lòng thử lại sau vài giây.');
+      Alert.alert(t('tracking.waitGpsTitle'), t('tracking.waitGpsBody'));
       return;
     }
 
@@ -552,8 +576,8 @@ export default function MapScreen() {
 
       const totalPlottedPoints = routeSegments.reduce((sum, seg) => sum + seg.length, 0);
       const callsSummary = benchResult
-        ? `${benchResult.totalCalls} gói (${benchResult.totalPlotted} điểm vẽ | Pin -${benchResult.finalDrop}%)`
-        : `${gpsUpdateCount} / ${totalPlottedPoints}`;
+        ? `${benchResult.totalCalls} GPS · ${benchResult.totalPlotted} pts · -${benchResult.finalDrop}%`
+        : `${gpsUpdateCount} GPS · ${totalPlottedPoints} pts`;
       const formattedPace = formatPace(workoutDraft.avgPaceSecPerKm);
       const savedLine = savedLocally ? `\n✅ ${t('tracking.savedToLocal')}` : '';
 
@@ -561,17 +585,19 @@ export default function MapScreen() {
       resetSessionTelemetry();
 
       Alert.alert(
-        t('tracking.workoutSummaryTitle'),
-        `🎉 ${t(ACTIVITY_TYPES[activityType].labelKey)} · ${(totalDistance / 1000).toFixed(2)} km (${Math.round(totalDistance)}m)\n- ${t('home.duration')}: ${formatDurationClock(duration)}\n- Pace: ${formattedPace} (${workoutDraft.avgSpeedKmh} km/h)\n- Calo (MET ${ACTIVITY_TYPES[activityType].met}): ${workoutDraft.calories} kcal\n- GPS / Benchmark: ${callsSummary}${savedLine}`,
+        t('tracking.summaryTitle'),
+        `${t(ACTIVITY_TYPES[activityType].labelKey)}\n` +
+          t('tracking.summaryBody', {
+            distance: (totalDistance / 1000).toFixed(2),
+            time: formatDurationClock(duration),
+            pace: formattedPace,
+            calories: workoutDraft.calories,
+            benchmark: callsSummary,
+          }) +
+          savedLine,
         [
-          {
-            text: t('tracking.resetWorkout'),
-            onPress: resetWorkoutVisuals,
-          },
-          {
-            text: t('tracking.keepRoute'),
-            onPress: () => setTrackingStatus('IDLE'),
-          },
+          { text: t('tracking.resetRoute'), onPress: resetWorkoutVisuals },
+          { text: t('tracking.keepRoute'), onPress: () => setTrackingStatus('IDLE') },
         ]
       );
     } finally {
@@ -584,39 +610,37 @@ export default function MapScreen() {
     if (metricsLogger.isLogging) {
       await metricsLogger.captureLiveSnapshot({ showAlert: true, exportFile: true });
     } else {
-      Alert.alert(
-        '📊 Benchmark Logger',
-        `Chế độ hiện tại: ${gpsMode}\nNhấn "▶ BẮT ĐẦU CHẠY" để hệ thống ghi nhận số lần gọi GPS, điểm vẽ Map và % pin theo từng mốc thời gian.`
-      );
+      Alert.alert(t('tracking.benchmark'), t('tracking.benchmarkIdle', { mode: gpsMode }));
     }
-  };
-
-  const getGpsQualityText = () => {
-    if (!currentCoords || !currentCoords.accuracy) return 'Đang tìm vệ tinh...';
-    const acc = currentCoords.accuracy;
-    if (acc <= 15) return `Rất tốt (±${acc.toFixed(0)}m)`;
-    if (acc <= 30) return `Tốt (±${acc.toFixed(0)}m)`;
-    if (acc <= 45) return `Trung bình (±${acc.toFixed(0)}m)`;
-    return `Nhiễu - Đã lọc (±${acc.toFixed(0)}m)`;
   };
 
   if (loading) {
     return (
-      <View style={styles.centerContainer}>
+      <View style={styles.center}>
         <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={{ marginTop: 10, fontSize: 15, color: colors.textSecondary }}>
-          Đang kết nối vệ tinh GPS & Tải bản đồ...
-        </Text>
+        <Text style={styles.loadingText}>{t('tracking.loadingGps')}</Text>
       </View>
     );
   }
 
-  const initialRegion = {
-    latitude: currentCoords ? currentCoords.latitude : UIT_GEOFENCE.latitude,
-    longitude: currentCoords ? currentCoords.longitude : UIT_GEOFENCE.longitude,
-    latitudeDelta: 0.005,
-    longitudeDelta: 0.005,
-  };
+  const accuracy = currentCoords?.accuracy;
+  const [gpsKey, gpsColor] =
+    accuracy == null
+      ? ['gpsSearching', colors.textMuted]
+      : accuracy <= 15
+      ? ['gpsExcellent', colors.secondary]
+      : accuracy <= 30
+      ? ['gpsGood', colors.secondary]
+      : accuracy <= UIT_GEOFENCE.maxAccuracyMeters
+      ? ['gpsFair', colors.warning]
+      : ['gpsPoor', colors.danger];
+  const gpsText = `GPS ${t(`tracking.${gpsKey}`)}${accuracy != null ? ` ±${Math.round(accuracy)}m` : ''}`;
+
+  const [statusLabel, statusColor] = {
+    IDLE: [t('tracking.statusReady'), colors.secondary],
+    RECORDING: [t('tracking.statusRecording'), colors.danger],
+    PAUSED: [t('tracking.statusPaused'), colors.warning],
+  }[trackingStatus];
 
   const weightKg = user?.weightKg ?? 65;
   const liveCalories = calculateCalories({
@@ -625,17 +649,21 @@ export default function MapScreen() {
     durationSec: duration,
   });
   const livePace = formatPace(calculatePaceSecPerKm(totalDistance, duration));
+  const isIdle = trackingStatus === 'IDLE';
   const isPowerSaving = gpsMode === 'BALANCED_POWER';
-  const totalPlottedPoints = routeSegments.reduce((sum, seg) => sum + seg.length, 0);
   const startCoord = routeSegments[0]?.[0] || null;
-  const activityLocked = trackingStatus !== 'IDLE';
+  const activityLocked = !isIdle;
 
   return (
     <View style={styles.container}>
-      {/* 🗺️ BẢN ĐỒ MAPLIBRE NATIVE (OPENFREEMAP VECTOR) */}
       <FitnessMapView
         ref={mapRef}
-        initialCenter={initialRegion}
+        initialCenter={{
+          latitude: currentCoords ? currentCoords.latitude : UIT_GEOFENCE.latitude,
+          longitude: currentCoords ? currentCoords.longitude : UIT_GEOFENCE.longitude,
+          latitudeDelta: 0.005,
+          longitudeDelta: 0.005,
+        }}
         routeSegments={routeSegments}
         startCoord={startCoord}
         geofences={[
@@ -652,213 +680,202 @@ export default function MapScreen() {
         showsUserLocation={true}
       />
 
-      {/* 🟢 TOP OVERLAYS: GEOFENCE BADGE, CHẾ ĐỘ PIN, AUTO CONTEXT & DIAGNOSTICS */}
-      <View style={styles.topOverlayContainer}>
-        <View style={styles.geofenceBadge}>
+      {/* Thanh trên: trạng thái Geofence + chế độ pin + Context-Aware Auto */}
+      <View style={[styles.topBar, { top: insets.top + spacing.sm }]} pointerEvents="box-none">
+        <View style={styles.chip}>
           <View
             style={[
-              styles.badgeDot,
-              { backgroundColor: isInGeofence ? colors.secondary : '#6C757D' },
+              styles.dot,
+              { backgroundColor: isInGeofence ? colors.secondary : colors.textMuted },
             ]}
           />
-          <Text style={styles.badgeText}>
-            {isInGeofence ? '🟢 Đang ở trong khuôn viên UIT' : '⚪ Ngoài khuôn viên UIT'}
-            {distanceToUit !== null && ` (${distanceToUit}m)`}
-            {geofenceEventLabel === 'DWELL' && isInGeofence ? ' • DWELL' : ''}
+          <Text style={styles.chipText} numberOfLines={1}>
+            {isInGeofence ? t('tracking.insideZone') : t('tracking.outsideZone')}
+            {isInGeofence && geofenceEventLabel === 'DWELL' ? ` · ${t('tracking.dwelling')}` : ''}
           </Text>
+          {distanceToUit != null ? (
+            <Text style={styles.chipMuted}>{formatMeters(distanceToUit)}</Text>
+          ) : null}
         </View>
 
-        <View style={styles.topActionRow}>
+        <View style={styles.topRightChips}>
           <TouchableOpacity
             accessibilityRole="button"
-            style={[
-              styles.batteryToggleBtn,
-              isPowerSaving ? styles.batteryModeSaving : styles.batteryModeHigh,
-            ]}
+            accessibilityLabel={isPowerSaving ? t('tracking.modeSaver') : t('tracking.modeHigh')}
+            style={styles.chip}
             onPress={handleToggleBatteryMode}
             activeOpacity={0.85}
           >
-            <Text style={styles.batteryToggleText}>
-              {isPowerSaving ? '🔋 Tiết kiệm (5s)' : '⚡ Hiệu năng (1s)'}
+            <Ionicons
+              name={isPowerSaving ? 'leaf' : 'flash'}
+              size={14}
+              color={isPowerSaving ? colors.secondary : colors.warning}
+            />
+            <Text style={styles.chipText} numberOfLines={1}>
+              {isPowerSaving ? t('tracking.modeSaver') : t('tracking.modeHigh')}
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             accessibilityRole="button"
-            style={[
-              styles.contextPillBtn,
-              autoContextBattery ? styles.contextPillActive : styles.contextPillManual,
-            ]}
+            accessibilityState={{ selected: autoContextBattery }}
+            style={[styles.chip, autoContextBattery && styles.autoChipActive]}
             onPress={handleToggleAutoContext}
             activeOpacity={0.85}
           >
-            <Text style={styles.contextPillText}>
-              {autoContextBattery ? `🤖 ${t('tracking.contextAutoOn')}` : `🎛️ ${t('tracking.contextAutoOff')}`}
+            <Ionicons
+              name={autoContextBattery ? 'hardware-chip-outline' : 'hand-left-outline'}
+              size={13}
+              color={autoContextBattery ? colors.onPrimary : colors.textSecondary}
+            />
+            <Text
+              style={[styles.chipText, autoContextBattery && styles.autoChipTextActive]}
+              numberOfLines={1}
+            >
+              {autoContextBattery ? t('tracking.contextAutoOn') : t('tracking.contextAutoOff')}
             </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            accessibilityRole="button"
-            style={styles.diagBtn}
-            onPress={() => setShowDiagnostics(true)}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.diagBtnText}>🧪 Test</Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* 📊 NÚT XUẤT BENCHMARK NHANH & 🎯 NÚT ĐỊNH VỊ LẠI */}
-      <TouchableOpacity
-        accessibilityRole="button"
-        style={styles.benchmarkFab}
-        onPress={handleQuickBenchmarkSnapshot}
-        activeOpacity={0.8}
-      >
-        <Text style={styles.recenterBtnIcon}>📊</Text>
-      </TouchableOpacity>
+      {/* Cụm dưới: nút nổi + bảng điều khiển */}
+      <View style={styles.bottomArea} pointerEvents="box-none">
+        <View style={styles.fabColumn}>
+          <MapFab
+            icon="flask-outline"
+            label={t('tracking.diagnostics')}
+            onPress={() => setShowDiagnostics(true)}
+          />
+          <MapFab
+            icon="stats-chart-outline"
+            label={t('tracking.benchmark')}
+            onPress={handleQuickBenchmarkSnapshot}
+          />
+          <MapFab icon="locate" label={t('tracking.recenter')} onPress={handleRecenter} />
+        </View>
 
-      <TouchableOpacity
-        accessibilityRole="button"
-        style={styles.recenterBtn}
-        onPress={handleRecenter}
-        activeOpacity={0.8}
-      >
-        <Text style={styles.recenterBtnIcon}>🎯</Text>
-      </TouchableOpacity>
+        <View style={styles.sheet}>
+          {/* Thanh chọn môn tập WALK / RUN / BIKE */}
+          <View style={styles.activitySelectorRow}>
+            {ACTIVITY_LIST.map((item) => {
+              const selected = activityType === item.type;
+              return (
+                <TouchableOpacity
+                  key={item.type}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected, disabled: activityLocked }}
+                  disabled={activityLocked}
+                  onPress={() => {
+                    triggerHapticImpact(Haptics.ImpactFeedbackStyle.Light);
+                    setActivityType(item.type);
+                  }}
+                  style={[
+                    styles.activityChip,
+                    selected && { backgroundColor: item.accentColor, borderColor: item.accentColor },
+                    activityLocked && !selected && styles.activityChipLocked,
+                  ]}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons
+                    name={item.icon}
+                    size={15}
+                    color={selected ? colors.onPrimary : item.accentColor}
+                  />
+                  <Text
+                    style={[styles.activityChipText, selected && styles.activityChipTextSelected]}
+                    numberOfLines={1}
+                  >
+                    {t(item.labelKey)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
-      {/* 📊 BOTTOM DASHBOARD: CHỌN MÔN + THỐNG KÊ FITNESS THỜI GIAN THỰC */}
-      <View style={styles.dashboardCard}>
-        {/* Thanh chọn môn WALK / RUN / BIKE */}
-        <View style={styles.activitySelectorRow}>
-          {ACTIVITY_LIST.map((item) => {
-            const selected = activityType === item.type;
-            return (
-              <TouchableOpacity
-                key={item.type}
-                accessibilityRole="button"
-                accessibilityState={{ selected, disabled: activityLocked }}
-                disabled={activityLocked}
-                onPress={() => {
-                  triggerHapticImpact(Haptics.ImpactFeedbackStyle.Light);
-                  setActivityType(item.type);
-                }}
-                style={[
-                  styles.activityChip,
-                  selected && { backgroundColor: item.accentColor, borderColor: item.accentColor },
-                  activityLocked && !selected && styles.activityChipLocked,
-                ]}
-              >
-                <Ionicons
-                  name={item.icon}
-                  size={15}
-                  color={selected ? colors.onPrimary : item.accentColor}
-                />
-                <Text style={[styles.activityChipText, selected && styles.activityChipTextSelected]}>
-                  {t(item.labelKey)}
+          <View style={styles.sheetHeader}>
+            <View style={styles.inlineRow}>
+              <View style={[styles.dot, { backgroundColor: statusColor }]} />
+              <Text style={styles.statusText}>{statusLabel}</Text>
+              {sessionSteps > 0 ? (
+                <Text style={styles.statusMuted}>
+                  · {sessionSteps} {t('tracking.steps').toLowerCase()}
                 </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        <View style={styles.diagnosticsRow}>
-          <Text style={styles.diagnosticsText}>
-            🛰️ <Text style={{ fontWeight: 'bold' }}>{getGpsQualityText()}</Text>
-          </Text>
-          <Text style={styles.diagnosticsText}>
-            📦 <Text style={{ fontWeight: 'bold' }}>{gpsUpdateCount}</Text> | 📍{' '}
-            <Text style={{ fontWeight: 'bold' }}>{totalPlottedPoints}</Text>
-            {sessionSteps > 0 ? ` | 👟 ${sessionSteps} ${t('tracking.steps')}` : ''}
-          </Text>
-        </View>
-
-        {/* Hàng 1: Quãng đường chính */}
-        <View style={styles.mainMetricRow}>
-          <Text style={styles.mainMetricValue}>{(totalDistance / 1000).toFixed(2)}</Text>
-          <Text style={styles.mainMetricUnit}>KM ({Math.round(totalDistance)}m)</Text>
-        </View>
-
-        {/* Hàng 2: Lưới chỉ số phụ */}
-        <View style={styles.metricsGrid}>
-          <View style={styles.metricItem}>
-            <Text style={styles.metricLabel}>THỜI GIAN</Text>
-            <Text style={styles.metricValue}>{formatDurationClock(duration)}</Text>
+              ) : null}
+            </View>
+            <View style={styles.inlineRow}>
+              <Ionicons name="cellular" size={12} color={gpsColor} />
+              <Text style={[styles.gpsText, { color: gpsColor }]}>{gpsText}</Text>
+            </View>
           </View>
 
-          <View style={styles.metricItem}>
-            <Text style={styles.metricLabel}>PACE</Text>
-            <Text style={styles.metricValue}>{livePace}</Text>
+          <View style={styles.distanceRow}>
+            <Text style={styles.distanceValue}>{(totalDistance / 1000).toFixed(2)}</Text>
+            <Text style={styles.distanceUnit}>km</Text>
           </View>
 
-          <View style={styles.metricItem}>
-            <Text style={styles.metricLabel}>TỐC ĐỘ</Text>
-            <Text style={styles.metricValue}>
-              {((currentCoords?.speed || 0) * 3.6).toFixed(1)} km/h
-            </Text>
+          <View style={styles.metricsRow}>
+            <Metric label={t('tracking.time')} value={formatDurationClock(duration)} />
+            <View style={styles.metricDivider} />
+            <Metric label={t('tracking.pace')} value={livePace} />
+            <View style={styles.metricDivider} />
+            <Metric
+              label={t('tracking.speed')}
+              value={`${((currentCoords?.speed || 0) * 3.6).toFixed(1)} km/h`}
+            />
+            <View style={styles.metricDivider} />
+            <Metric label={t('tracking.calories')} value={`${liveCalories} kcal`} />
           </View>
 
-          <View style={styles.metricItem}>
-            <Text style={styles.metricLabel}>CALORIES</Text>
-            <Text style={styles.metricValue}>{liveCalories} kcal</Text>
-          </View>
-        </View>
-
-        {/* Hàng 3: Cụm nút điều khiển */}
-        <View style={styles.controlsRow}>
-          {trackingStatus === 'IDLE' && (
+          {isIdle ? (
             <TouchableOpacity
               accessibilityRole="button"
-              style={[styles.btn, styles.btnStart]}
+              style={[styles.btn, styles.btnPrimary]}
               onPress={handleStart}
+              activeOpacity={0.85}
             >
-              <Text style={styles.btnText}>▶ BẮT ĐẦU CHẠY</Text>
+              <Ionicons name="play" size={20} color={colors.onPrimary} />
+              <Text style={styles.btnTextLight}>{t('tracking.start')}</Text>
             </TouchableOpacity>
-          )}
-
-          {trackingStatus === 'RECORDING' && (
-            <View style={styles.actionButtonGroup}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                style={[styles.btn, styles.btnPause]}
-                onPress={handlePause}
-              >
-                <Text style={styles.btnText}>⏸ TẠM DỪNG</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityRole="button"
-                disabled={isSavingWorkout}
-                style={[styles.btn, styles.btnFinish, isSavingWorkout && styles.btnDisabled]}
-                onPress={handleFinish}
-              >
-                <Text style={styles.btnText}>⏹ KẾT THÚC</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {trackingStatus === 'PAUSED' && (
-            <View style={styles.actionButtonGroup}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                style={[styles.btn, styles.btnResume]}
-                onPress={handleResume}
-              >
-                <Text style={styles.btnText}>▶ TIẾP TỤC</Text>
-              </TouchableOpacity>
+          ) : (
+            <View style={styles.btnRow}>
+              {trackingStatus === 'RECORDING' ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={[styles.btn, styles.btnFlex, styles.btnPause]}
+                  onPress={handlePause}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="pause" size={20} color={colors.warningDark} />
+                  <Text style={[styles.btnText, { color: colors.warningDark }]}>
+                    {t('tracking.pause')}
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={[styles.btn, styles.btnFlex, styles.btnResume]}
+                  onPress={handleResume}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="play" size={20} color={colors.onPrimary} />
+                  <Text style={styles.btnTextLight}>{t('tracking.resume')}</Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity
                 accessibilityRole="button"
                 disabled={isSavingWorkout}
-                style={[styles.btn, styles.btnFinish, isSavingWorkout && styles.btnDisabled]}
+                style={[styles.btn, styles.btnFlex, styles.btnFinish, isSavingWorkout && styles.btnDisabled]}
                 onPress={handleFinish}
+                activeOpacity={0.85}
               >
-                <Text style={styles.btnText}>⏹ KẾT THÚC</Text>
+                <Ionicons name="stop" size={18} color={colors.onPrimary} />
+                <Text style={styles.btnTextLight}>{t('tracking.finish')}</Text>
               </TouchableOpacity>
             </View>
           )}
         </View>
       </View>
 
-      {/* 🧪 MODAL CHẨN ĐOÁN GEOFENCE DIAGNOSTICS */}
       <Modal
         visible={showDiagnostics}
         animationType="slide"
@@ -872,132 +889,87 @@ export default function MapScreen() {
   );
 }
 
+const shadow = {
+  shadowColor: '#0F172A',
+  shadowOffset: { width: 0, height: 4 },
+  shadowOpacity: 0.12,
+  shadowRadius: 12,
+  elevation: 6,
+};
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  modalSafeArea: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  centerContainer: {
+  container: { flex: 1, backgroundColor: colors.background },
+  center: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F8F9FA',
+    padding: spacing.xl,
+    backgroundColor: colors.background,
   },
-  topOverlayContainer: {
+  loadingText: { marginTop: spacing.md, fontSize: 14, color: colors.textSecondary, textAlign: 'center' },
+  modalSafeArea: { flex: 1, backgroundColor: colors.surface },
+
+  topBar: {
     position: 'absolute',
-    top: 44,
-    left: 10,
-    right: 10,
-    alignItems: 'center',
-  },
-  geofenceBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 4,
-    marginBottom: 8,
-  },
-  badgeDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    marginRight: 8,
-  },
-  badgeText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#333',
-  },
-  topActionRow: {
+    left: spacing.md,
+    right: spacing.md,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'center',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    gap: spacing.xs,
   },
-  batteryToggleBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 4,
+  topRightChips: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flexShrink: 1,
   },
-  batteryModeHigh: {
-    backgroundColor: '#E67E22',
+  chip: {
+    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: spacing.xs + 3,
+    borderRadius: radius.full,
+    ...shadow,
   },
-  batteryModeSaving: {
-    backgroundColor: '#27AE60',
-  },
-  batteryToggleText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  contextPillBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 16,
-    elevation: 4,
-  },
-  contextPillActive: {
-    backgroundColor: colors.primary,
-  },
-  contextPillManual: {
-    backgroundColor: '#475569',
-  },
-  contextPillText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  diagBtn: {
-    backgroundColor: '#003366',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 4,
-  },
-  diagBtnText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  dashboardCard: {
+  autoChipActive: { backgroundColor: colors.primary },
+  chipText: { flexShrink: 1, fontSize: 12, fontWeight: '600', color: colors.text },
+  autoChipTextActive: { color: colors.onPrimary },
+  chipMuted: { fontSize: 11, fontWeight: '500', color: colors.textMuted },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+
+  bottomArea: {
     position: 'absolute',
-    bottom: 18,
-    left: 14,
-    right: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.96)',
-    borderRadius: 20,
-    padding: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 8,
+    left: spacing.md,
+    right: spacing.md,
+    bottom: spacing.md,
+  },
+  fabColumn: { alignSelf: 'flex-end', gap: spacing.sm, marginBottom: spacing.sm },
+  fab: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadow,
+  },
+
+  sheet: {
+    backgroundColor: colors.surface,
+    borderRadius: 24,
+    padding: spacing.lg,
+    gap: spacing.sm + 2,
+    ...shadow,
   },
   activitySelectorRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: 8,
-    marginBottom: 10,
+    gap: spacing.xs,
   },
   activityChip: {
     flex: 1,
@@ -1006,150 +978,62 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
     paddingVertical: 7,
-    borderRadius: 12,
+    borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#F8FAFC',
+    borderColor: colors.border,
+    backgroundColor: colors.background,
   },
-  activityChipLocked: {
-    opacity: 0.45,
+  activityChipLocked: { opacity: 0.45 },
+  activityChipText: { fontSize: 12, fontWeight: '700', color: colors.text },
+  activityChipTextSelected: { color: colors.onPrimary },
+
+  sheetHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
-  activityChipText: {
-    fontSize: 12,
+  inlineRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  statusText: { fontSize: 13, fontWeight: '700', color: colors.text },
+  statusMuted: { fontSize: 12, color: colors.textSecondary, fontWeight: '600' },
+  gpsText: { fontSize: 12, fontWeight: '600' },
+
+  distanceRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 6 },
+  distanceValue: {
+    fontSize: 48,
+    fontWeight: '800',
+    color: colors.text,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -1,
+  },
+  distanceUnit: { fontSize: 18, fontWeight: '600', color: colors.textSecondary },
+
+  metricsRow: { flexDirection: 'row', alignItems: 'center' },
+  metric: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
+  metricValue: {
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
+    fontVariant: ['tabular-nums'],
   },
-  activityChipTextSelected: {
-    color: colors.onPrimary,
-  },
-  diagnosticsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingBottom: 6,
-    borderBottomWidth: 1,
-    borderColor: '#F0F0F0',
-    marginBottom: 6,
-  },
-  diagnosticsText: {
-    fontSize: 11,
-    color: '#555',
-  },
-  mainMetricRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  mainMetricValue: {
-    fontSize: 40,
-    fontWeight: '900',
-    color: colors.primary,
-    letterSpacing: 1,
-  },
-  mainMetricUnit: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#666',
-    marginLeft: 6,
-  },
-  metricsGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 8,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: '#EFEFEF',
-    marginBottom: 10,
-  },
-  metricItem: {
-    alignItems: 'center',
-    flex: 1,
-  },
-  metricLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#888',
-    marginBottom: 2,
-  },
-  metricValue: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#222',
-  },
-  controlsRow: {
-    marginTop: 2,
-  },
-  actionButtonGroup: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
+  metricLabel: { marginTop: 2, fontSize: 12, fontWeight: '500', color: colors.textMuted },
+  metricDivider: { width: 1, height: 28, backgroundColor: colors.border },
+
+  btnRow: { flexDirection: 'row', gap: spacing.sm },
   btn: {
-    paddingVertical: 12,
-    borderRadius: 12,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: 14,
+    borderRadius: radius.lg,
   },
-  btnText: {
-    color: '#FFF',
-    fontSize: 15,
-    fontWeight: 'bold',
-    letterSpacing: 0.5,
-  },
-  btnStart: {
-    backgroundColor: colors.primary,
-  },
-  btnPause: {
-    backgroundColor: '#F0AD4E',
-    flex: 0.48,
-  },
-  btnResume: {
-    backgroundColor: colors.secondary,
-    flex: 0.48,
-  },
-  btnFinish: {
-    backgroundColor: colors.danger,
-    flex: 0.48,
-  },
-  btnDisabled: {
-    opacity: 0.6,
-  },
-  benchmarkFab: {
-    position: 'absolute',
-    bottom: 356,
-    right: 18,
-    backgroundColor: '#FFFFFF',
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 5,
-    elevation: 6,
-    borderWidth: 1,
-    borderColor: '#E8E8E8',
-  },
-  recenterBtn: {
-    position: 'absolute',
-    bottom: 300,
-    right: 18,
-    backgroundColor: '#FFFFFF',
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 5,
-    elevation: 6,
-    borderWidth: 1,
-    borderColor: '#E8E8E8',
-  },
-  recenterBtnIcon: {
-    fontSize: 21,
-  },
+  btnFlex: { flex: 1 },
+  btnPrimary: { backgroundColor: colors.primary },
+  btnPause: { backgroundColor: colors.warningLight },
+  btnResume: { backgroundColor: colors.secondary },
+  btnFinish: { backgroundColor: colors.danger },
+  btnDisabled: { opacity: 0.6 },
+  btnText: { fontSize: 16, fontWeight: '700' },
+  btnTextLight: { fontSize: 16, fontWeight: '700', color: colors.onPrimary },
 });

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ActivityType } from '../../config/activityTypes';
 import { isSupabaseConfigured } from '../../config/env';
@@ -286,6 +287,110 @@ export async function syncUserData(
     captureAppError(error, { area: 'cloud_sync' });
     return emptySummary;
   }
+}
+
+export type RealtimeTable = 'workouts' | 'geofences';
+
+export interface RealtimeChangePayload {
+  eventType: 'INSERT' | 'UPDATE' | 'DELETE';
+  new: Record<string, unknown>;
+  old: Record<string, unknown>;
+}
+
+export type RealtimeRepository = Pick<
+  SyncRepository,
+  'upsertCloudWorkouts' | 'upsertCloudGeofences'
+> & {
+  deleteGeofence: (userId: string, geofenceId: string) => Promise<void>;
+};
+
+/**
+ * Applies one Supabase Realtime change to SQLite. Returns true when local data changed.
+ * Local unsynced rows still win (upsertCloud* skips synced=0), same as the pull in syncUserData.
+ */
+export async function applyRealtimeChange(
+  userId: string,
+  table: RealtimeTable,
+  payload: RealtimeChangePayload,
+  repo: RealtimeRepository = localDb
+): Promise<boolean> {
+  if (!userId) return false;
+
+  if (payload.eventType === 'DELETE') {
+    // With RLS, DELETE payloads only carry the primary key; deleteGeofence is scoped by userId.
+    // Workouts are soft-deleted (deleted_at arrives as an UPDATE), so hard deletes are ignored.
+    const id = payload.old?.id;
+    if (table !== 'geofences' || typeof id !== 'string') return false;
+    await repo.deleteGeofence(userId, id);
+    return true;
+  }
+
+  const row = payload.new;
+  if (!row || row.user_id !== userId) return false;
+
+  if (table === 'workouts') {
+    await repo.upsertCloudWorkouts(userId, [
+      fromSupabaseWorkoutRow(row as unknown as SupabaseWorkoutRow),
+    ]);
+  } else {
+    await repo.upsertCloudGeofences(userId, [
+      fromSupabaseGeofenceRow(row as unknown as SupabaseGeofenceRow),
+    ]);
+  }
+  return true;
+}
+
+/**
+ * Subscribes to Supabase Realtime for this user's workouts/geofences.
+ * Returns an unsubscribe function (no-op when Supabase is not configured / offline demo).
+ */
+export function subscribeToUserRealtime(
+  userId: string,
+  deps?: {
+    supabase?: ReturnType<typeof getSupabaseClient>;
+    repo?: RealtimeRepository;
+    onApplied?: (userId: string) => void;
+  }
+): () => void {
+  const supabase = deps?.supabase ?? (isSupabaseConfigured() ? getSupabaseClient() : null);
+  if (!userId || !supabase) return () => {};
+
+  const onApplied = deps?.onApplied ?? invalidateUserFitnessQueries;
+  const handle = (table: RealtimeTable) => (payload: RealtimeChangePayload) => {
+    applyRealtimeChange(userId, table, payload, deps?.repo)
+      .then((applied) => {
+        if (applied) onApplied(userId);
+      })
+      .catch((error) => captureAppError(error, { area: 'realtime_sync' }));
+  };
+
+  const filter = `user_id=eq.${userId}`;
+  const channel = supabase
+    .channel(`fitness-sync-${userId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'workouts', filter },
+      handle('workouts')
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'geofences', filter },
+      handle('geofences')
+    )
+    .subscribe();
+
+  addAppBreadcrumb('sync', 'Realtime channel subscribed');
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}
+
+/** Keeps a Realtime channel open while a cloud (non-offline) user is signed in. */
+export function useRealtimeSync(userId: string | null | undefined): void {
+  useEffect(() => {
+    if (!userId) return undefined;
+    return subscribeToUserRealtime(userId);
+  }, [userId]);
 }
 
 export function useSyncMutation(userId: string) {
