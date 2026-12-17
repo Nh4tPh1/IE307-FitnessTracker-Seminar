@@ -63,7 +63,14 @@ export interface SyncSummary {
 
 export interface SyncRepository {
   getUnsyncedWorkouts: (userId: string) => Promise<WorkoutRecord[]>;
-  markWorkoutsSynced: (userId: string, ids: string[]) => Promise<void>;
+  markWorkoutsSynced: (
+    userId: string,
+    ids: string[],
+    expectedStates?: {
+      id: string;
+      deletedAt: number | null;
+    }[]
+  ) => Promise<void>;
   upsertCloudWorkouts: (userId: string, records: WorkoutRecord[]) => Promise<void>;
   getUnsyncedGeofences: (userId: string) => Promise<GeofenceRecord[]>;
   markGeofencesSynced: (userId: string, ids: string[]) => Promise<void>;
@@ -215,7 +222,11 @@ export async function syncUserData(
       }
       await repo.markWorkoutsSynced(
         userId,
-        unsyncedWorkouts.map((w) => w.id)
+        unsyncedWorkouts.map((w) => w.id),
+        unsyncedWorkouts.map((w) => ({
+          id: w.id,
+          deletedAt: w.deletedAt ?? null,
+        }))
       );
       pushedWorkouts = unsyncedWorkouts.length;
     }
