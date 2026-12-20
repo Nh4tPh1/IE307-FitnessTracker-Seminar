@@ -1534,6 +1534,93 @@ async function runTests() {
     'linkingConfig maps fitnesstracker://workout/:workoutId outside MainTabNavigator while keeping tracking deep link'
   );
 
+  // =========================================================================
+  // TEST GROUP 12: Week 3 TV4 Analytics Helper, Testing Pyramid & Maestro E2E
+  // =========================================================================
+  console.log('\n📈 TEST GROUP 12: Week 3 TV4 Analytics Trends, Jest Pyramid & Maestro E2E...');
+
+  const {
+    summarizeWorkouts,
+    buildDailySeries,
+    buildWeeklySeries,
+    computeActivityBreakdown,
+    getBucketMetricValue,
+  } = load(path.join(PROJECT_DIR, 'src/services/analytics/analyticsHelper.ts'));
+
+  const anchorMs = new Date('2026-12-20T12:00:00.000Z').getTime();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const analyticsSamples = [
+    createWorkoutRecordDraft({
+      id: 'ana_1',
+      userId: 'tv4_user',
+      activityType: 'RUN',
+      weightKg: 70,
+      startTime: anchorMs - 1800000,
+      endTime: anchorMs,
+      durationSec: 1800,
+      distanceMeters: 5000,
+    }),
+    createWorkoutRecordDraft({
+      id: 'ana_2',
+      userId: 'tv4_user',
+      activityType: 'WALK',
+      weightKg: 70,
+      startTime: anchorMs - 2 * dayMs - 1200000,
+      endTime: anchorMs - 2 * dayMs,
+      durationSec: 1200,
+      distanceMeters: 3000,
+    }),
+    {
+      ...createWorkoutRecordDraft({
+        id: 'ana_deleted',
+        userId: 'tv4_user',
+        activityType: 'BIKE',
+        weightKg: 70,
+        startTime: anchorMs - 900000,
+        endTime: anchorMs,
+        durationSec: 900,
+        distanceMeters: 9000,
+      }),
+      deletedAt: anchorMs,
+    },
+  ];
+
+  const anaTotals = summarizeWorkouts(analyticsSamples);
+  assert(
+    anaTotals.totalSessions === 2 &&
+      Math.abs(anaTotals.totalDistanceKm - 8.0) < 0.01 &&
+      anaTotals.totalDurationSec === 3000 &&
+      anaTotals.totalCalories > 0,
+    'summarizeWorkouts totals distance/duration/calories and ignores soft-deleted rows'
+  );
+
+  const dailyBuckets = buildDailySeries(analyticsSamples, anchorMs, 'vi');
+  const weeklyBuckets = buildWeeklySeries(analyticsSamples, anchorMs, 'en');
+  const anaBreakdown = computeActivityBreakdown(analyticsSamples);
+  const runBreakdown = anaBreakdown.find((b) => b.type === 'RUN');
+  const walkBreakdown = anaBreakdown.find((b) => b.type === 'WALK');
+  assert(
+    dailyBuckets.length === 7 &&
+      Math.abs(getBucketMetricValue(dailyBuckets[6], 'distance') - 5) < 0.01 &&
+      Math.abs(getBucketMetricValue(dailyBuckets[4], 'duration') - 20) < 0.01 &&
+      weeklyBuckets.length === 4 &&
+      runBreakdown?.sessions === 1 &&
+      runBreakdown?.percent === 50 &&
+      walkBreakdown?.distanceKm === 3 &&
+      walkBreakdown?.percent === 50,
+    'buildDailySeries, buildWeeklySeries & computeActivityBreakdown bucket 7d/4w trends accurately'
+  );
+
+  assert(
+    fs.existsSync(path.join(PROJECT_DIR, 'jest.config.js')) &&
+      fs.existsSync(path.join(PROJECT_DIR, 'tests/jest/jest.setup.js')) &&
+      fs.existsSync(path.join(PROJECT_DIR, 'tests/jest/AnalyticsIntegration.test.tsx')) &&
+      fs.existsSync(path.join(PROJECT_DIR, '.maestro/workout_flow.yaml')) &&
+      fs.existsSync(path.join(PROJECT_DIR, 'src/components/SkeletonLoader.tsx')) &&
+      fs.existsSync(path.join(PROJECT_DIR, 'src/screens/history/AnalyticsScreen.tsx')),
+    'TV4 Week 3 deliverables (Jest pyramid, RNTL tests, Maestro E2E, SkeletonLoader & AnalyticsScreen) exist'
+  );
+
   console.log('\n====================================================');
   console.log(`📊 TEST SUITE SUMMARY: ${passed} PASSED, ${failed} FAILED`);
   console.log('====================================================');

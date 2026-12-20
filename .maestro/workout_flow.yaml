@@ -1,0 +1,14 @@
+appId: com.fitnesstracker.seminar
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Dùng nhanh tài khoản Offline.*"
+- tapOn: "Dùng nhanh tài khoản Offline.*"
+- assertVisible: "Trang chủ"
+- tapOn: "Bắt đầu nhanh"
+- assertVisible: "Theo dõi"
+- tapOn: "Bắt đầu"
+- tapOn: "Kết thúc"
+- tapOn: "Lịch sử"
+- tapOn: "Thống kê"
+- assertVisible: "Thống kê & Xu hướng"

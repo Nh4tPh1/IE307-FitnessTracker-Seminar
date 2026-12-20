@@ -10,10 +10,15 @@ export type HomeStackParamList = {
   GoalSetting: undefined;
 };
 
+export type HistoryStackParamList = {
+  HistoryList: undefined;
+  Analytics: undefined;
+};
+
 export type MainTabParamList = {
   Home: NavigatorScreenParams<HomeStackParamList> | undefined;
   Tracking: { activityType?: 'WALK' | 'RUN' | 'BIKE' } | undefined;
-  History: undefined;
+  History: NavigatorScreenParams<HistoryStackParamList> | undefined;
   Profile: undefined;
   Geofences: undefined;
 };

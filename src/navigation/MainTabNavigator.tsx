@@ -4,7 +4,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList } from './types';
 import HomeStackNavigator from './HomeStackNavigator';
-import WorkoutHistoryScreen from '../screens/history/WorkoutHistoryScreen';
+import HistoryStackNavigator from './HistoryStackNavigator';
 import ProfileScreen from '../screens/profile/ProfileScreen';
 import MapScreen from '../modules/gps/MapScreen';
 import { ErrorBoundary } from '../components/ErrorBoundary';
@@ -63,8 +63,8 @@ export default function MainTabNavigator() {
       />
       <Tab.Screen
         name="History"
-        component={WorkoutHistoryScreen}
-        options={{ title: t('tabs.history') }}
+        component={HistoryStackNavigator}
+        options={{ title: t('tabs.history'), headerShown: false }}
       />
       <Tab.Screen
         name="Profile"
