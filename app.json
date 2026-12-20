@@ -77,7 +77,16 @@
           "backgroundColor": "#ffffff"
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-image",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Ứng dụng cần quyền truy cập thư viện ảnh để bạn chọn ảnh đại diện và ảnh check-in buổi tập.",
+          "cameraPermission": "Ứng dụng cần quyền sử dụng camera để bạn chụp ảnh đại diện và ảnh check-in buổi tập.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "extra": {
       "eas": {

@@ -43,6 +43,7 @@ function createNativeMocks(mockAppState = { currentState: 'background' }) {
       Platform: { OS: 'android' },
       Alert: { alert: () => {} },
       Linking: { openSettings: async () => {} },
+      Share: { share: async () => ({ action: 'sharedAction' }) },
     },
     'expo-location': {
       Accuracy: { Balanced: 3, High: 4, BestForNavigation: 6 },
@@ -85,7 +86,7 @@ function createNativeMocks(mockAppState = { currentState: 'background' }) {
       getBatteryLevelAsync: async () => 0.85,
     },
     'expo-file-system': {
-      Paths: { document: 'file:///mock/documents' },
+      Paths: { document: 'file:///mock/documents', cache: 'file:///mock/cache' },
       File: class MockFile {
         constructor(dir, name) {
           this.uri = `${dir}/${name}`;
@@ -101,6 +102,18 @@ function createNativeMocks(mockAppState = { currentState: 'background' }) {
       shareAsync: async (uri) => {
         mockState.sharedFiles.push(uri);
       },
+    },
+    'expo-clipboard': {
+      setStringAsync: async (text) => {
+        mockState.copiedText = text;
+        return true;
+      },
+    },
+    'expo-linking': {
+      createURL: (p = '') => `fitnesstracker://${String(p).replace(/^\//, '')}`,
+    },
+    'expo-image': {
+      Image: () => null,
     },
     'expo-secure-store': {
       getItemAsync: async (key) => mockState.secureStore[key] ?? null,
@@ -1420,6 +1433,106 @@ async function runTests() {
     'updateProfileMetrics updates SQLite user_profiles, SecureStore session and returns updated metrics'
   );
   delete mockState.secureStore.fitnesstracker_session_v1;
+
+  // =========================================================================
+  // TEST GROUP 11: Week 3 TV1 Workout Detail Replay, Deep Link & Share/Copy
+  // =========================================================================
+  console.log('\n🗺️ TEST GROUP 11: Week 3 TV1 Workout Detail, Segment Splits, Deep Link & Share...');
+
+  const {
+    isValidWorkoutId,
+    computeSegmentBreakdowns,
+    formatWorkoutShareSummary,
+    copyWorkoutSummaryToClipboard,
+    shareWorkoutReport,
+  } = load(path.join(PROJECT_DIR, 'src/services/sharing/workoutDetailHelper.ts'));
+  const { linkingConfig } = load(
+    path.join(PROJECT_DIR, 'src/navigation/linkingConfig.ts')
+  );
+
+  assert(
+    isValidWorkoutId('wrk_12345_abc-1') === true &&
+      isValidWorkoutId('') === false &&
+      isValidWorkoutId('  ') === false &&
+      isValidWorkoutId('../bad_path') === false,
+    'isValidWorkoutId accepts canonical workout IDs and rejects empty or malformed deep link params'
+  );
+
+  const splits = computeSegmentBreakdowns([
+    [
+      { latitude: 10.87, longitude: 106.803 },
+      { latitude: 10.872, longitude: 106.803 },
+    ],
+    [
+      { latitude: 10.875, longitude: 106.806 },
+      { latitude: 10.877, longitude: 106.806 },
+    ],
+  ]);
+  assert(
+    splits.length === 2 &&
+      splits[0].index === 1 &&
+      splits[0].pointCount === 2 &&
+      splits[0].distanceMeters > 200 &&
+      splits[1].index === 2 &&
+      splits[1].distanceMeters > 200,
+    'computeSegmentBreakdowns splits Pause/Resume segments and measures each segment distance'
+  );
+
+  const detailSampleWorkout = createWorkoutRecordDraft({
+    id: 'wrk_detail_99',
+    userId: 'tv1_w3_user',
+    activityType: 'RUN',
+    weightKg: 70,
+    startTime: 1700000000000,
+    endTime: 1700001800000,
+    durationSec: 1800,
+    distanceMeters: 5000,
+    gpsMode: 'HIGH_ACCURACY',
+    routeSegments: [
+      [
+        { latitude: 10.87, longitude: 106.803 },
+        { latitude: 10.872, longitude: 106.803 },
+      ],
+    ],
+  });
+  const viSummary = formatWorkoutShareSummary(detailSampleWorkout, {
+    activityLabel: 'Chạy bộ',
+    language: 'vi',
+    segmentCount: 1,
+  });
+  const enSummary = formatWorkoutShareSummary(detailSampleWorkout, {
+    activityLabel: 'Running',
+    language: 'en',
+    segmentCount: 1,
+  });
+  assert(
+    viSummary.includes('5.00 km') &&
+      viSummary.includes('fitnesstracker://workout/wrk_detail_99') &&
+      enSummary.includes('Running') &&
+      enSummary.includes('30:00'),
+    'formatWorkoutShareSummary formats localized VI/EN workout reports with deep link'
+  );
+
+  await copyWorkoutSummaryToClipboard(viSummary);
+  const shareOutcome = await shareWorkoutReport({
+    workoutId: detailSampleWorkout.id,
+    summaryText: viSummary,
+    dialogTitle: 'Share workout',
+  });
+  assert(
+    mockState.copiedText === viSummary &&
+      shareOutcome === 'shared_file' &&
+      mockState.writtenFiles.some((f) => f.uri === 'file:///mock/cache/workout_wrk_detail_99.txt') &&
+      mockState.sharedFiles.includes('file:///mock/cache/workout_wrk_detail_99.txt'),
+    'copyWorkoutSummaryToClipboard & shareWorkoutReport write summary via SDK 58 File/Paths and invoke Sharing'
+  );
+
+  assert(
+    linkingConfig.prefixes.includes('fitnesstracker://') &&
+      linkingConfig.config?.screens?.WorkoutDetail === 'workout/:workoutId' &&
+      linkingConfig.config?.screens?.Main?.screens?.Tracking === 'tracking',
+    'linkingConfig maps fitnesstracker://workout/:workoutId outside MainTabNavigator while keeping tracking deep link'
+  );
 
   console.log('\n====================================================');
   console.log(`📊 TEST SUITE SUMMARY: ${passed} PASSED, ${failed} FAILED`);

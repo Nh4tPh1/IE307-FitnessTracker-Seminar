@@ -8,9 +8,11 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
+import { RootStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useTranslation } from '../../store/useSettingsStore';
 import { ACTIVITY_TYPES } from '../../config/activityTypes';
@@ -21,6 +23,7 @@ import { colors, radius, spacing, typography } from '../../theme/tokens';
 
 export default function WorkoutHistoryScreen() {
   const { t, language } = useTranslation();
+  const rootNav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const uid = useAuthStore((s) => s.user?.uid ?? '');
 
   const {
@@ -76,7 +79,12 @@ export default function WorkoutHistoryScreen() {
   const renderItem = ({ item }: { item: WorkoutRecord }) => {
     const meta = ACTIVITY_TYPES[item.activityType] ?? ACTIVITY_TYPES.RUN;
     return (
-      <View style={styles.card}>
+      <TouchableOpacity
+        accessibilityRole="button"
+        activeOpacity={0.85}
+        style={styles.card}
+        onPress={() => rootNav.navigate('WorkoutDetail', { workoutId: item.id })}
+      >
         <View style={styles.cardTop}>
           <View style={styles.activityTag}>
             <Ionicons name={meta.icon} size={16} color={meta.accentColor} />
@@ -95,7 +103,7 @@ export default function WorkoutHistoryScreen() {
           <Text style={styles.metric}>{item.calories.toFixed(0)} kcal</Text>
           <Text style={styles.metric}>{formatPace(item.avgPaceSecPerKm)}</Text>
         </View>
-      </View>
+      </TouchableOpacity>
     );
   };
 

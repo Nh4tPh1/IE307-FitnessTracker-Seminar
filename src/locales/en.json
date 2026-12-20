@@ -181,5 +181,22 @@
     "notificationSettingsBody": "Notifications are currently blocked. Open Settings to re-enable them.",
     "allowAction": "Continue",
     "openSettings": "Open Settings"
+  },
+  "detail": {
+    "title": "Workout Detail",
+    "fitRoute": "Fit route",
+    "segmentsTitle": "Route segments ({count})",
+    "segmentItem": "Segment {index}",
+    "pointsCount": "{count} GPS points",
+    "noRoute": "No GPS route coordinates recorded for this workout.",
+    "photoTitle": "Check-in photo",
+    "copySummary": "Copy summary",
+    "copied": "Copied!",
+    "shareWorkout": "Share workout",
+    "shareTitle": "Share workout achievement",
+    "notFoundTitle": "Workout not found",
+    "notFoundBody": "The link is invalid or this workout has been deleted from this device.",
+    "backToHistory": "Back to History",
+    "gpsModeLabel": "GPS mode used"
   }
 }

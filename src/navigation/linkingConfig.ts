@@ -1,15 +1,21 @@
 import * as Linking from 'expo-linking';
 import { LinkingOptions } from '@react-navigation/native';
-import { MainTabParamList } from './types';
+import { RootStackParamList } from './types';
 
-export const linkingConfig: LinkingOptions<MainTabParamList> = {
+export const linkingConfig: LinkingOptions<RootStackParamList> = {
   prefixes: [Linking.createURL('/'), 'fitnesstracker://'],
   config: {
     screens: {
-      Home: 'home',
-      Tracking: 'tracking',
-      History: 'history',
-      Profile: 'profile',
+      Main: {
+        screens: {
+          Home: 'home',
+          Tracking: 'tracking',
+          History: 'history',
+          Geofences: 'geofences',
+          Profile: 'profile',
+        },
+      },
+      WorkoutDetail: 'workout/:workoutId',
     },
   },
 };

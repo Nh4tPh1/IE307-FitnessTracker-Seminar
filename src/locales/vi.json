@@ -181,5 +181,22 @@
     "notificationSettingsBody": "Quyền thông báo đang bị chặn. Vui lòng bật lại trong Cài đặt thiết bị.",
     "allowAction": "Cho phép",
     "openSettings": "Mở Cài đặt"
+  },
+  "detail": {
+    "title": "Chi tiết buổi tập",
+    "fitRoute": "Căn lộ trình",
+    "segmentsTitle": "Chi tiết các chặng ({count})",
+    "segmentItem": "Chặng {index}",
+    "pointsCount": "{count} điểm GPS",
+    "noRoute": "Buổi tập này chưa ghi nhận tọa độ lộ trình.",
+    "photoTitle": "Ảnh check-in buổi tập",
+    "copySummary": "Sao chép tóm tắt",
+    "copied": "Đã sao chép!",
+    "shareWorkout": "Chia sẻ buổi tập",
+    "shareTitle": "Chia sẻ thành tích tập luyện",
+    "notFoundTitle": "Không tìm thấy buổi tập",
+    "notFoundBody": "Liên kết không hợp lệ hoặc buổi tập đã bị xóa khỏi thiết bị này.",
+    "backToHistory": "Quay lại Lịch sử",
+    "gpsModeLabel": "Chế độ GPS đã dùng"
   }
 }
