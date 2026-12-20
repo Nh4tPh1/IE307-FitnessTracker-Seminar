@@ -1,5 +1,5 @@
-﻿
-import React, { useEffect, useState } from 'react';
+
+import React, { useCallback, useEffect, useState } from 'react';
 import {
     Alert,
     Image,
@@ -84,16 +84,16 @@ export default function ProfileScreen() {
         ? user?.avatarLocalUri
         : null;
 
-    const showAvatarError = () => {
+    const showAvatarError = useCallback(() => {
         Alert.alert(
             isVietnamese ? 'Không thể cập nhật ảnh' : 'Unable to update photo',
             isVietnamese
                 ? 'Đã xảy ra lỗi khi lưu ảnh đại diện. Vui lòng thử lại.'
                 : 'An error occurred while saving your profile photo. Please try again.'
         );
-    };
+    }, [isVietnamese]);
 
-    const processImageUri = async (uri: string) => {
+    const processImageUri = useCallback(async (uri: string) => {
         setAvatarBusy(true);
 
         try {
@@ -103,7 +103,7 @@ export default function ProfileScreen() {
         } finally {
             setAvatarBusy(false);
         }
-    };
+    }, [showAvatarError]);
 
     const handlePickerResult = async (
         result: ImagePicker.ImagePickerResult
@@ -153,7 +153,7 @@ export default function ProfileScreen() {
         return () => {
             active = false;
         };
-    }, []);
+    }, [processImageUri, showAvatarError]);
 
     const handleChooseAvatar = async () => {
         if (avatarBusy) return;

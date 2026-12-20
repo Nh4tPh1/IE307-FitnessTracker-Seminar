@@ -38,8 +38,8 @@ import {
   syncBackgroundLocationConfig,
 } from '../background/backgroundTask';
 import { ensureNotificationPermission } from '../background/notificationHelper';
-import batteryOptimizer, { subscribePedometerSafely } from '../benchmark/batteryOptimizer';
-import metricsLogger from '../benchmark/metricsLogger';
+import { batteryOptimizer, subscribePedometerSafely } from '../benchmark/batteryOptimizer';
+import { metricsLogger } from '../benchmark/metricsLogger';
 import { calculateDistance } from '../geofencing/geoFenceHelper';
 import GeofenceDiagnostics from '../geofencing/geofenceDiagnostics';
 import { uitGeofenceMonitor } from '../geofencing/geofenceEngine';
@@ -106,6 +106,7 @@ export default function MapScreen() {
   const [currentCoords, setCurrentCoords] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isSavingWorkout, setIsSavingWorkout] = useState(false);
+  const [allowNextRemove, setAllowNextRemove] = useState(false);
 
   // Trạng thái theo dõi bài tập: 'IDLE' | 'RECORDING' | 'PAUSED'
   const [trackingStatus, setTrackingStatus] = useState('IDLE');
@@ -137,7 +138,7 @@ export default function MapScreen() {
   const timerRef = useRef(null);
   const isMountedRef = useRef(true);
   const diagnosticsWasOpenRef = useRef(false);
-  const allowNextRemoveRef = useRef(false);
+  const pendingExitActionRef = useRef(null);
 
   const syncUiFromMonitor = useCallback(() => {
     if (!isMountedRef.current) return;
@@ -157,10 +158,15 @@ export default function MapScreen() {
   useEffect(() => {
     trackingStatusRef.current = trackingStatus;
     setSessionState(trackingStatus);
-    if (trackingStatus === 'IDLE') {
-      allowNextRemoveRef.current = false;
-    }
   }, [trackingStatus, setSessionState]);
+
+  useEffect(() => {
+    if (allowNextRemove && pendingExitActionRef.current) {
+      const action = pendingExitActionRef.current;
+      pendingExitActionRef.current = null;
+      navigation.dispatch(action);
+    }
+  }, [allowNextRemove, navigation]);
 
   useEffect(() => {
     autoContextRef.current = autoContextBattery;
@@ -237,82 +243,84 @@ export default function MapScreen() {
     }
   }, []);
 
-  handleIncomingLocationRef.current = (coords) => {
-    setGpsUpdateCount((prev) => prev + 1);
-    metricsLogger.recordGpsCall();
-    setCurrentCoords(coords);
+  useEffect(() => {
+    handleIncomingLocationRef.current = (coords) => {
+      setGpsUpdateCount((prev) => prev + 1);
+      metricsLogger.recordGpsCall();
+      setCurrentCoords(coords);
 
-    const evaluation = updateGeofence(coords);
-    if (evaluation?.ignored) {
-      console.log(
-        `[GPS Discard] Độ chính xác quá kém (±${coords.accuracy?.toFixed(1)}m > ${UIT_GEOFENCE.maxAccuracyMeters}m), bỏ qua cập nhật Geofence & Polyline.`
-      );
-      return;
-    }
-
-    if (trackingStatusRef.current !== 'RECORDING') return;
-
-    // Context-Aware Battery + Pedometer: điều chỉnh tần suất GPS theo trạng thái di chuyển
-    if (autoContextRef.current) {
-      const stepDelta = Math.max(0, lastStepCountRef.current - prevStepEvalRef.current);
-      prevStepEvalRef.current = lastStepCountRef.current;
-
-      const ctxRes = batteryOptimizer.applyContextSignal(
-        { speedMs: coords.speed ?? null, stepDelta, nowMs: Date.now() },
-        (newConfig) => {
-          setGpsMode(newConfig.name);
-          startGpsWatcher(newConfig);
-          syncBackgroundLocationConfig(newConfig);
-        }
-      );
-      setMotionContext(ctxRes.context);
-    }
-
-    const currentLat = coords.latitude;
-    const currentLng = coords.longitude;
-
-    const appendPointToCurrentSegment = (pt) => {
-      setRouteSegments((prev) => {
-        if (prev.length === 0) return [[pt]];
-        const updated = [...prev];
-        updated[updated.length - 1] = [...updated[updated.length - 1], pt];
-        return updated;
-      });
-    };
-
-    if (!lastPointRef.current) {
-      const firstInSegment = { latitude: currentLat, longitude: currentLng };
-      lastPointRef.current = firstInSegment;
-      appendPointToCurrentSegment(firstInSegment);
-      metricsLogger.recordPlottedPoint();
-      return;
-    }
-
-    const deltaMeters = calculateDistance(
-      lastPointRef.current.latitude,
-      lastPointRef.current.longitude,
-      currentLat,
-      currentLng
-    );
-
-    if (isSignificantMovement(deltaMeters, coords.speed ?? null)) {
-      totalDistanceRef.current += deltaMeters;
-      setTotalDistance(totalDistanceRef.current);
-
-      const newPoint = { latitude: currentLat, longitude: currentLng };
-      lastPointRef.current = newPoint;
-      appendPointToCurrentSegment(newPoint);
-      metricsLogger.recordPlottedPoint();
-
-      if (mapRef.current?.focusPoint) {
-        mapRef.current.focusPoint(currentLat, currentLng, 16.5, 800);
+      const evaluation = updateGeofence(coords);
+      if (evaluation?.ignored) {
+        console.log(
+          `[GPS Discard] Độ chính xác quá kém (±${coords.accuracy?.toFixed(1)}m > ${UIT_GEOFENCE.maxAccuracyMeters}m), bỏ qua cập nhật Geofence & Polyline.`
+        );
+        return;
       }
-    }
-  };
+
+      if (trackingStatusRef.current !== 'RECORDING') return;
+
+      // Context-Aware Battery + Pedometer: điều chỉnh tần suất GPS theo trạng thái di chuyển
+      if (autoContextRef.current) {
+        const stepDelta = Math.max(0, lastStepCountRef.current - prevStepEvalRef.current);
+        prevStepEvalRef.current = lastStepCountRef.current;
+
+        const ctxRes = batteryOptimizer.applyContextSignal(
+          { speedMs: coords.speed ?? null, stepDelta, nowMs: Date.now() },
+          (newConfig) => {
+            setGpsMode(newConfig.name);
+            startGpsWatcher(newConfig);
+            syncBackgroundLocationConfig(newConfig);
+          }
+        );
+        setMotionContext(ctxRes.context);
+      }
+
+      const currentLat = coords.latitude;
+      const currentLng = coords.longitude;
+
+      const appendPointToCurrentSegment = (pt) => {
+        setRouteSegments((prev) => {
+          if (prev.length === 0) return [[pt]];
+          const updated = [...prev];
+          updated[updated.length - 1] = [...updated[updated.length - 1], pt];
+          return updated;
+        });
+      };
+
+      if (!lastPointRef.current) {
+        const firstInSegment = { latitude: currentLat, longitude: currentLng };
+        lastPointRef.current = firstInSegment;
+        appendPointToCurrentSegment(firstInSegment);
+        metricsLogger.recordPlottedPoint();
+        return;
+      }
+
+      const deltaMeters = calculateDistance(
+        lastPointRef.current.latitude,
+        lastPointRef.current.longitude,
+        currentLat,
+        currentLng
+      );
+
+      if (isSignificantMovement(deltaMeters, coords.speed ?? null)) {
+        totalDistanceRef.current += deltaMeters;
+        setTotalDistance(totalDistanceRef.current);
+
+        const newPoint = { latitude: currentLat, longitude: currentLng };
+        lastPointRef.current = newPoint;
+        appendPointToCurrentSegment(newPoint);
+        metricsLogger.recordPlottedPoint();
+
+        if (mapRef.current?.focusPoint) {
+          mapRef.current.focusPoint(currentLat, currentLng, 16.5, 800);
+        }
+      }
+    };
+  });
 
   // Chặn thoát nhầm màn Tracking khi đang RECORDING hoặc PAUSED (Slide 04 usePreventRemove)
   usePreventRemove(
-    trackingStatus !== 'IDLE' && !allowNextRemoveRef.current,
+    trackingStatus !== 'IDLE' && !allowNextRemove,
     ({ data }) => {
       Alert.alert(t('tracking.unsavedWarningTitle'), t('tracking.unsavedWarningBody'), [
         { text: t('tracking.stayContinue'), style: 'cancel' },
@@ -320,7 +328,6 @@ export default function MapScreen() {
           text: t('tracking.discardLeave'),
           style: 'destructive',
           onPress: async () => {
-            allowNextRemoveRef.current = true;
             pedometerSubRef.current?.remove?.();
             pedometerSubRef.current = null;
             try {
@@ -331,9 +338,10 @@ export default function MapScreen() {
             if (metricsLogger.isLogging) {
               await metricsLogger.stopBenchmark({ showAlert: false, exportFile: false });
             }
+            pendingExitActionRef.current = data.action;
+            setAllowNextRemove(true);
             setTrackingStatus('IDLE');
             resetSessionTelemetry();
-            navigation.dispatch(data.action);
           },
         },
       ]);
@@ -484,6 +492,7 @@ export default function MapScreen() {
     setTotalDistance(0);
     setDuration(0);
     setGpsUpdateCount(0);
+    setAllowNextRemove(false);
     setTrackingStatus('RECORDING');
 
     const currentConfig = batteryOptimizer.getCurrentConfig();

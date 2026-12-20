@@ -176,7 +176,6 @@ class BatteryOptimizer {
  */
 export async function subscribePedometerSafely(onStepsUpdate) {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { Pedometer } = require('expo-sensors');
     if (!Pedometer) return { available: false, remove: () => {} };
 

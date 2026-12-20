@@ -91,7 +91,7 @@ export default function WorkoutHistoryScreen() {
 
   // Pending delete and Undo state.
   const [pendingDeletes, setPendingDeletes] = useState<PendingWorkoutDelete[]>([]);
-  const [currentTime, setCurrentTime] = useState(Date.now());
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
 
   const pendingDeleteTimers = useRef(
     new Map<string, ReturnType<typeof setTimeout>>()

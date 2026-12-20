@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 
 import {
   Modal,
@@ -59,13 +59,6 @@ export default function FilterBottomSheet({
   const [draftFilters, setDraftFilters] =
     useState<WorkoutHistoryFilters>(initialFilters);
 
-  // Mỗi lần mở Sheet, lấy trạng thái filter đang được áp dụng.
-  useEffect(() => {
-    if (visible) {
-      setDraftFilters(initialFilters);
-    }
-  }, [visible, initialFilters]);
-
   const handleApply = () => {
     onApply(draftFilters);
   };
@@ -76,6 +69,7 @@ export default function FilterBottomSheet({
       transparent
       animationType="slide"
       statusBarTranslucent
+      onShow={() => setDraftFilters(initialFilters)}
       onRequestClose={onCancel}
     >
       <View style={styles.overlay}>

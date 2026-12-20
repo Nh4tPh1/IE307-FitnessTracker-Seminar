@@ -1,4 +1,4 @@
-appId: com.fitnesstracker.seminar
+appId: com.uit.ie307.fitnesstrackerseminar
 ---
 - launchApp:
     clearState: true
@@ -12,3 +12,6 @@ appId: com.fitnesstracker.seminar
 - tapOn: "Lịch sử"
 - tapOn: "Thống kê"
 - assertVisible: "Thống kê & Xu hướng"
+- back
+- tapOn: "Hồ sơ"
+- assertVisible: "Hồ sơ & Cài đặt"

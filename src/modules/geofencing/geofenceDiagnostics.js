@@ -359,7 +359,7 @@ export default function GeofenceDiagnostics({ onClose = null }) {
       <View style={styles.section}>
         <Text style={styles.heading}>Nhật ký sự kiện</Text>
         {logs.length === 0 ? (
-          <Text style={styles.emptyLog}>Chưa có sự kiện nào. Nhấn "Bắt đầu" để kiểm thử.</Text>
+          <Text style={styles.emptyLog}>Chưa có sự kiện nào. Nhấn &ldquo;Bắt đầu&rdquo; để kiểm thử.</Text>
         ) : (
           logs.map((log, index) => (
             <Text key={index} style={styles.log}>

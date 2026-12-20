@@ -1621,6 +1621,54 @@ async function runTests() {
     'TV4 Week 3 deliverables (Jest pyramid, RNTL tests, Maestro E2E, SkeletonLoader & AnalyticsScreen) exist'
   );
 
+  // =========================================================================
+  // TEST GROUP 13: Week 4 Release Readiness, Security & Build Configuration
+  // =========================================================================
+  console.log('\n🚀 TEST GROUP 13: Week 4 Release Readiness, Security & Build Config...');
+
+  const w4AppJson = JSON.parse(
+    fs.readFileSync(path.join(PROJECT_DIR, 'app.json'), 'utf8')
+  );
+  const w4EasJson = JSON.parse(
+    fs.readFileSync(path.join(PROJECT_DIR, 'eas.json'), 'utf8')
+  );
+  const w4PkgJson = JSON.parse(
+    fs.readFileSync(path.join(PROJECT_DIR, 'package.json'), 'utf8')
+  );
+  const w4GitignoreText = fs.readFileSync(
+    path.join(PROJECT_DIR, '.gitignore'),
+    'utf8'
+  );
+  const w4MaestroFlowText = fs.readFileSync(
+    path.join(PROJECT_DIR, '.maestro/workout_flow.yaml'),
+    'utf8'
+  );
+
+  assert(
+    w4AppJson.expo?.android?.package === 'com.uit.ie307.fitnesstrackerseminar' &&
+      w4AppJson.expo?.ios?.bundleIdentifier === w4AppJson.expo?.android?.package &&
+      w4MaestroFlowText.includes(`appId: ${w4AppJson.expo?.android?.package}`),
+    'app.json Android/iOS IDs match and .maestro/workout_flow.yaml targets exact appId'
+  );
+
+  assert(
+    w4EasJson.build?.development?.developmentClient === true &&
+      w4EasJson.build?.preview?.android?.buildType === 'apk' &&
+      w4EasJson.build?.production?.android?.buildType === 'app-bundle' &&
+      w4EasJson.build?.production?.autoIncrement === true,
+    'eas.json configures development, preview (.apk) and production (.aab autoIncrement) cleanly'
+  );
+
+  assert(
+    w4GitignoreText.includes('.env') &&
+      w4GitignoreText.includes('*.apk') &&
+      w4GitignoreText.includes('*.aab') &&
+      Boolean(w4PkgJson.scripts?.lint) &&
+      Boolean(w4PkgJson.scripts?.['test:jest']) &&
+      Boolean(w4PkgJson.scripts?.['verify:all']),
+    '.gitignore protects .env/.apk/.aab artifacts and package.json exposes verify:all pipeline'
+  );
+
   console.log('\n====================================================');
   console.log(`📊 TEST SUITE SUMMARY: ${passed} PASSED, ${failed} FAILED`);
   console.log('====================================================');

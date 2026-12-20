@@ -34,6 +34,11 @@ yarn-error.*
 .env
 .env*.local
 
+# build & verification artifacts
+*.apk
+*.aab
+.expo_verify_bundle/
+
 # typescript
 *.tsbuildinfo
 

@@ -69,6 +69,7 @@ export default function SwipeableWorkoutRow({
 
         .onUpdate((event) => {
           // Chỉ cho phép vuốt sang trái.
+          // eslint-disable-next-line react-hooks/immutability
           translateX.value = Math.max(
             -DELETE_ACTION_WIDTH,
             Math.min(0, event.translationX)
@@ -81,6 +82,7 @@ export default function SwipeableWorkoutRow({
             event.velocityX <= -700;
 
           if (shouldDelete) {
+            // eslint-disable-next-line react-hooks/immutability
             translateX.value = withTiming(
               -DELETE_ACTION_WIDTH,
               { duration: 160 }

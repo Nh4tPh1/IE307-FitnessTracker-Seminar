@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Animated, DimensionValue, StyleSheet, View, ViewStyle } from 'react-native';
 import { colors, radius, spacing, useReduceMotion } from '../theme/tokens';
 
@@ -16,7 +16,7 @@ export function SkeletonBlock({
   style,
 }: SkeletonBlockProps) {
   const reduceMotion = useReduceMotion();
-  const opacity = useRef(new Animated.Value(0.55)).current;
+  const [opacity] = useState(() => new Animated.Value(0.55));
 
   useEffect(() => {
     if (reduceMotion) {

@@ -38,6 +38,7 @@ export default function AnalyticsScreen({ fetchWorkouts }: AnalyticsScreenProps 
   const [period, setPeriod] = useState<AnalyticsPeriod>('7d');
   const [metric, setMetric] = useState<AnalyticsMetric>('distance');
   const [timedOut, setTimedOut] = useState(false);
+  const [initialNow] = useState(() => Date.now());
 
   const queryFn = fetchWorkouts
     ? () => fetchWorkouts(uid)
@@ -47,6 +48,7 @@ export default function AnalyticsScreen({ fetchWorkouts }: AnalyticsScreenProps 
     data: workouts = [],
     isLoading,
     isError,
+    dataUpdatedAt,
     refetch,
   } = useQuery({
     queryKey: ['analytics', uid],
@@ -56,7 +58,6 @@ export default function AnalyticsScreen({ fetchWorkouts }: AnalyticsScreenProps 
 
   useEffect(() => {
     if (!isLoading) {
-      setTimedOut(false);
       return undefined;
     }
     const timer = setTimeout(() => setTimedOut(true), LOADING_TIMEOUT_MS);
@@ -64,13 +65,14 @@ export default function AnalyticsScreen({ fetchWorkouts }: AnalyticsScreenProps 
   }, [isLoading]);
 
   const totals = useMemo(() => summarizeWorkouts(workouts), [workouts]);
+  const anchorNow = dataUpdatedAt || initialNow;
 
   const buckets = useMemo(() => {
     if (period === '4w') {
-      return buildWeeklySeries(workouts, Date.now(), language);
+      return buildWeeklySeries(workouts, anchorNow, language);
     }
-    return buildDailySeries(workouts, Date.now(), language);
-  }, [workouts, period, language]);
+    return buildDailySeries(workouts, anchorNow, language);
+  }, [workouts, period, language, anchorNow]);
 
   const breakdown = useMemo(() => computeActivityBreakdown(workouts), [workouts]);
 
@@ -91,7 +93,7 @@ export default function AnalyticsScreen({ fetchWorkouts }: AnalyticsScreenProps 
     );
   }
 
-  if (isError || timedOut) {
+  if (isError || (isLoading && timedOut)) {
     return (
       <View style={styles.center}>
         <Ionicons name="cloud-offline-outline" size={44} color={colors.danger} />

@@ -45,11 +45,12 @@ export async function configureGeofenceNotificationChannel() {
       name: 'Thông báo vùng địa lý',
       description:
         'Thông báo khi người dùng vào, ở lại hoặc rời vùng địa lý.',
+      // eslint-disable-next-line import/namespace
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 150, 250],
       sound: 'default',
-      lockscreenVisibility:
-        Notifications.AndroidNotificationVisibility.PRIVATE,
+      // eslint-disable-next-line import/namespace
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
       showBadge: false,
     }
   );

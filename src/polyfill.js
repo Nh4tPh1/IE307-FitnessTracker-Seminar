@@ -18,7 +18,7 @@ try {
   if (expoCore && typeof expoCore.installModules === 'function') {
     expoCore.installModules();
   }
-} catch (e) {
+} catch {
   // Bỏ qua nếu môi trường không có TurboModule
 }
 

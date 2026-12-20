@@ -78,7 +78,7 @@ class MetricsLogger {
     let level = -1;
     try {
       level = await Battery.getBatteryLevelAsync();
-    } catch (err) {
+    } catch {
       // Bỏ qua nếu thiết bị/emulator không hỗ trợ Battery API
     }
 
