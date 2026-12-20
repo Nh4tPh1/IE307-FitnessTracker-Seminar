@@ -8,6 +8,28 @@ import {
   UserProfileRecord,
   WorkoutRecord,
 } from './schemaContract';
+export const WORKOUT_DELETE_UNDO_WINDOW_MS = 5000;
+export type WorkoutActivityFilter =
+  | 'ALL'
+  | 'WALK'
+  | 'RUN'
+  | 'BIKE';
+
+export type WorkoutDateRangeFilter =
+  | 'ALL'
+  | 'LAST_7_DAYS'
+  | 'LAST_30_DAYS'
+  | 'LAST_90_DAYS';
+
+export interface WorkoutHistoryFilters {
+  activityType: WorkoutActivityFilter;
+  dateRange: WorkoutDateRangeFilter;
+}
+
+export interface WorkoutHistoryQueryOptions
+  extends WorkoutHistoryFilters {
+  search?: string;
+}
 
 export type {
   GeofenceEventRecord,
@@ -285,13 +307,127 @@ export function createLocalRepository(getExecutor: () => Promise<SqlExecutor>) {
     );
   }
 
-  async function getWorkoutsForUser(userId: string, limit = 100): Promise<WorkoutRecord[]> {
+  async function getWorkoutsForUser(
+    userId: string,
+    limit = 100,
+    offset = 0,
+    options: WorkoutHistoryQueryOptions = {
+      activityType: 'ALL',
+      dateRange: 'ALL',
+    }
+  ): Promise<WorkoutRecord[]> {
     const db = await getExecutor();
+
+    const safeLimit = Math.max(1, Math.floor(limit));
+    const safeOffset = Math.max(0, Math.floor(offset));
+
+    const whereClauses: string[] = [
+      'user_id = ?',
+      'deleted_at IS NULL',
+    ];
+
+    const params: (string | number | null)[] = [userId];
+
+    // 1. Lọc theo môn tập.
+    if (options.activityType !== 'ALL') {
+      whereClauses.push('UPPER(activity_type) = ?');
+      params.push(options.activityType);
+    }
+
+    // 2. Lọc theo khoảng thời gian.
+    const now = Date.now();
+
+    let startTimeFrom: number | null = null;
+
+    switch (options.dateRange) {
+      case 'LAST_7_DAYS':
+        startTimeFrom = now - 7 * 24 * 60 * 60 * 1000;
+        break;
+
+      case 'LAST_30_DAYS':
+        startTimeFrom = now - 30 * 24 * 60 * 60 * 1000;
+        break;
+
+      case 'LAST_90_DAYS':
+        startTimeFrom = now - 90 * 24 * 60 * 60 * 1000;
+        break;
+
+      default:
+        break;
+    }
+
+    if (startTimeFrom !== null) {
+      whereClauses.push('start_time >= ?');
+      params.push(startTimeFrom);
+    }
+
+    // 3. Tìm kiếm theo môn tập hoặc ngày tập.
+    const search = options.search?.trim().toLowerCase();
+
+    if (search) {
+      const searchPattern = `%${search}%`;
+
+      whereClauses.push(`
+        (
+          UPPER(activity_type) LIKE UPPER(?)
+
+          OR LOWER(
+            CASE UPPER(activity_type)
+              WHEN 'WALK' THEN 'walk walking di bo đi bộ'
+              WHEN 'RUN' THEN 'run running chay chạy chạy bộ'
+              WHEN 'BIKE' THEN 'bike cycling bicycle ride dap xe đạp xe'
+              ELSE activity_type
+            END
+          ) LIKE ?
+
+          OR strftime(
+            '%Y-%m-%d',
+            start_time / 1000,
+            'unixepoch',
+            'localtime'
+          ) LIKE ?
+
+          OR strftime(
+            '%d/%m/%Y',
+            start_time / 1000,
+            'unixepoch',
+            'localtime'
+          ) LIKE ?
+
+          OR strftime(
+            '%d-%m-%Y',
+            start_time / 1000,
+            'unixepoch',
+            'localtime'
+          ) LIKE ?
+        )
+      `);
+
+      params.push(
+        searchPattern,
+        searchPattern,
+        searchPattern,
+        searchPattern,
+        searchPattern
+      );
+    }
+
+    // 4. Phân trang.
+    const sql = `
+      SELECT *
+      FROM workouts
+      WHERE ${whereClauses.join(' AND ')}
+      ORDER BY start_time DESC, id DESC
+      LIMIT ? OFFSET ?
+    `;
+
+    params.push(safeLimit, safeOffset);
+
     const rows = await db.getAllAsync<RawWorkoutRow>(
-      'SELECT * FROM workouts WHERE user_id = ? AND deleted_at IS NULL ORDER BY start_time DESC LIMIT ?',
-      userId,
-      limit
+      sql,
+      ...params
     );
+
     return rows.map(mapWorkoutRow);
   }
 
@@ -328,24 +464,75 @@ export function createLocalRepository(getExecutor: () => Promise<SqlExecutor>) {
     );
   }
 
-  async function getUnsyncedWorkouts(userId: string): Promise<WorkoutRecord[]> {
+  async function getUnsyncedWorkouts(
+    userId: string
+  ): Promise<WorkoutRecord[]> {
     const db = await getExecutor();
+
+    const syncCutoff =
+      Date.now() - WORKOUT_DELETE_UNDO_WINDOW_MS;
+
     const rows = await db.getAllAsync<RawWorkoutRow>(
-      'SELECT * FROM workouts WHERE user_id = ? AND synced = 0 ORDER BY start_time ASC',
-      userId
+      `SELECT *
+      FROM workouts
+      WHERE user_id = ?
+        AND synced = 0
+        AND (
+          deleted_at IS NULL
+          OR deleted_at <= ?
+        )
+      ORDER BY start_time ASC`,
+      userId,
+      syncCutoff
     );
+
     return rows.map(mapWorkoutRow);
   }
 
-  async function markWorkoutsSynced(userId: string, ids: string[]): Promise<void> {
+  async function markWorkoutsSynced(
+    userId: string,
+    ids: string[],
+    expectedStates?: {
+      id: string;
+      deletedAt: number | null;
+    }[]
+  ): Promise<void> {
     if (ids.length === 0) return;
+
     const db = await getExecutor();
-    const placeholders = ids.map(() => '?').join(',');
-    await db.runAsync(
-      `UPDATE workouts SET synced = 1 WHERE user_id = ? AND id IN (${placeholders})`,
-      userId,
-      ...ids
-    );
+
+    // Nếu không truyền trạng thái đối chiếu,
+    // giữ lại hành vi cũ để tương thích.
+    if (!expectedStates) {
+      const placeholders = ids.map(() => '?').join(',');
+
+      await db.runAsync(
+        `UPDATE workouts
+        SET synced = 1
+        WHERE user_id = ?
+          AND id IN (${placeholders})`,
+        userId,
+        ...ids
+      );
+
+      return;
+    }
+
+    // Chỉ đánh dấu synced khi trạng thái deleted_at
+    // vẫn giống với trạng thái lúc bắt đầu đồng bộ.
+    for (const expected of expectedStates) {
+      await db.runAsync(
+        `UPDATE workouts
+        SET synced = 1
+        WHERE user_id = ?
+          AND id = ?
+          AND synced = 0
+          AND deleted_at IS ?`,
+        userId,
+        expected.id,
+        expected.deletedAt
+      );
+    }
   }
 
   async function upsertCloudWorkouts(userId: string, remoteWorkouts: WorkoutRecord[]): Promise<void> {
