@@ -1,3 +1,5 @@
+import { NavigatorScreenParams } from '@react-navigation/native';
+
 export type AuthStackParamList = {
   Login: undefined;
   Register: undefined;
@@ -9,7 +11,7 @@ export type HomeStackParamList = {
 };
 
 export type MainTabParamList = {
-  Home: undefined;
+  Home: NavigatorScreenParams<HomeStackParamList> | undefined;
   Tracking: { activityType?: 'WALK' | 'RUN' | 'BIKE' } | undefined;
   History: undefined;
   Profile: undefined;
@@ -18,5 +20,6 @@ export type MainTabParamList = {
 
 export type RootStackParamList = {
   Auth: undefined;
-  Main: undefined;
+  Main: NavigatorScreenParams<MainTabParamList> | undefined;
+  WorkoutDetail: { workoutId: string };
 };
