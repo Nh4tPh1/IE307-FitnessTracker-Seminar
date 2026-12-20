@@ -13,13 +13,14 @@ import {
 const SECURE_SESSION_KEY = 'fitnesstracker_session_v1';
 
 export interface AuthSessionBundle {
-  uid: string;
-  email: string;
-  displayName: string;
-  weightKg: number;
-  heightCm: number;
-  weeklyGoalKm: number;
-  isOfflineMode: boolean;
+    uid: string;
+    email: string;
+    displayName: string;
+    weightKg: number;
+    heightCm: number;
+    weeklyGoalKm: number;
+    isOfflineMode: boolean;
+    avatarLocalUri?: string | null;
 }
 
 export interface RegisterPayload {
@@ -69,8 +70,9 @@ async function hydrateProfileAndGeofence(bundle: AuthSessionBundle): Promise<Aut
     displayName: merged.displayName,
     weightKg: merged.weightKg,
     heightCm: merged.heightCm,
-    weeklyGoalKm: merged.weeklyGoalKm,
-    isOfflineMode: bundle.isOfflineMode,
+      weeklyGoalKm: merged.weeklyGoalKm,
+      avatarLocalUri: merged.avatarLocalUri,
+      isOfflineMode: bundle.isOfflineMode,
   };
   await persistSecureSession(hydrated);
   return hydrated;
@@ -319,6 +321,36 @@ export async function updateProfileMetrics(
   };
   await persistSecureSession(nextBundle);
   return nextBundle;
+}
+
+export async function updateProfileAvatar(
+    currentUser: AuthSessionBundle,
+    avatarLocalUri: string
+): Promise<AuthSessionBundle> {
+    await initLocalDb();
+
+    const existing = await getUserProfile(currentUser.uid);
+    const now = Date.now();
+
+    await upsertUserProfile({
+        uid: currentUser.uid,
+        email: currentUser.email,
+        displayName: existing?.displayName ?? currentUser.displayName,
+        weightKg: existing?.weightKg ?? currentUser.weightKg,
+        heightCm: existing?.heightCm ?? currentUser.heightCm,
+        weeklyGoalKm: existing?.weeklyGoalKm ?? currentUser.weeklyGoalKm,
+        avatarLocalUri,
+        updatedAt: now,
+    });
+
+    const nextBundle: AuthSessionBundle = {
+        ...currentUser,
+        avatarLocalUri,
+    };
+
+    await persistSecureSession(nextBundle);
+
+    return nextBundle;
 }
 
 export async function signInOfflineDemo(): Promise<AuthSessionBundle> {
