@@ -133,7 +133,8 @@
     "emptySubtitle": "Head over to the Track tab to start your first route!",
     "synced": "Synced",
     "localOnly": "Local only",
-    "pullToRefresh": "Pull to refresh"
+    "pullToRefresh": "Pull to refresh",
+    "analytics": "Analytics"
   },
   "profile": {
     "title": "Profile & Settings",
@@ -198,5 +199,25 @@
     "notFoundBody": "The link is invalid or this workout has been deleted from this device.",
     "backToHistory": "Back to History",
     "gpsModeLabel": "GPS mode used"
+  },
+  "analytics": {
+    "title": "Analytics & Trends",
+    "totalDistance": "Total Distance",
+    "totalCalories": "Total Calories",
+    "totalDuration": "Total Duration",
+    "totalSessions": "Workouts",
+    "chartTitle7d": "Last 7 Days Trend",
+    "chartTitle4w": "Last 4 Weeks Trend",
+    "period7d": "7D",
+    "period4w": "4W",
+    "metric_distance": "Distance",
+    "metric_calories": "Calories",
+    "metric_duration": "Duration",
+    "unitLabel": "Unit",
+    "minutesShort": "min",
+    "activityBreakdown": "Activity Mix Breakdown",
+    "errorHint": "Unable to load analytics data. Please try again.",
+    "emptyTitle": "No analytics data yet",
+    "emptySubtitle": "Complete at least one workout to unlock trend charts."
   }
 }

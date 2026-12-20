@@ -23,7 +23,10 @@ import {
 } from '@tanstack/react-query';
 import type { InfiniteData } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
-import type { RootStackParamList } from '../../navigation/types';
+import type {
+  HistoryStackParamList,
+  RootStackParamList,
+} from '../../navigation/types';
 
 import { useAuthStore } from '../../store/useAuthStore';
 import { useTranslation } from '../../store/useSettingsStore';
@@ -76,6 +79,7 @@ const WorkoutItemSeparator = () => (
 export default function WorkoutHistoryScreen() {
   const { t } = useTranslation();
   const rootNav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const historyNav = useNavigation<NativeStackNavigationProp<HistoryStackParamList>>();
   const uid = useAuthStore((state) => state.user?.uid ?? '');
   const queryClient = useQueryClient();
 
@@ -499,6 +503,19 @@ export default function WorkoutHistoryScreen() {
             </TouchableOpacity>
           )}
         </View>
+
+        <TouchableOpacity
+          style={styles.filterButton}
+          onPress={() => historyNav.navigate('Analytics')}
+          accessibilityRole="button"
+        >
+          <Ionicons
+            name="bar-chart-outline"
+            size={18}
+            color={colors.primary}
+          />
+          <Text style={styles.filterButtonText}>{t('history.analytics')}</Text>
+        </TouchableOpacity>
 
         <TouchableOpacity
           style={styles.filterButton}

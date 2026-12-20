@@ -132,6 +132,7 @@ export default function GoalSettingScreen({ navigation }: Props) {
                 <TouchableOpacity
                   key={km}
                   accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
                   style={[styles.presetChip, active && styles.presetChipActive]}
                   onPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});

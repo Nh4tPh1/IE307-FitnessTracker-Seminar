@@ -133,7 +133,8 @@
     "emptySubtitle": "Hãy sang tab Theo dõi để bắt đầu hành trình đầu tiên!",
     "synced": "Đã đồng bộ",
     "localOnly": "Lưu cục bộ",
-    "pullToRefresh": "Kéo xuống để làm mới"
+    "pullToRefresh": "Kéo xuống để làm mới",
+    "analytics": "Thống kê"
   },
   "profile": {
     "title": "Hồ sơ & Cài đặt",
@@ -198,5 +199,25 @@
     "notFoundBody": "Liên kết không hợp lệ hoặc buổi tập đã bị xóa khỏi thiết bị này.",
     "backToHistory": "Quay lại Lịch sử",
     "gpsModeLabel": "Chế độ GPS đã dùng"
+  },
+  "analytics": {
+    "title": "Thống kê & Xu hướng",
+    "totalDistance": "Tổng quãng đường",
+    "totalCalories": "Tổng Calo",
+    "totalDuration": "Tổng thời gian",
+    "totalSessions": "Số buổi tập",
+    "chartTitle7d": "Xu hướng 7 ngày gần nhất",
+    "chartTitle4w": "Xu hướng 4 tuần gần nhất",
+    "period7d": "7 ngày",
+    "period4w": "4 tuần",
+    "metric_distance": "Quãng đường",
+    "metric_calories": "Calo",
+    "metric_duration": "Thời gian",
+    "unitLabel": "Đơn vị",
+    "minutesShort": "phút",
+    "activityBreakdown": "Phân bổ loại hình tập luyện",
+    "errorHint": "Không thể tải dữ liệu phân tích. Vui lòng thử lại.",
+    "emptyTitle": "Chưa có dữ liệu phân tích",
+    "emptySubtitle": "Hoàn thành ít nhất một buổi tập để xem biểu đồ xu hướng."
   }
 }
