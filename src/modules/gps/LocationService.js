@@ -57,7 +57,8 @@ export const startWatchingLocation = async (onLocationUpdate, options = {}) => {
       {
         accuracy,
         timeInterval,
-        distanceFilter,
+        // expo-location reads `distanceInterval`; an unknown key falls back to Android's 50 m default for High accuracy
+        distanceInterval: distanceFilter,
       },
       (location) => {
         if (location && location.coords) {

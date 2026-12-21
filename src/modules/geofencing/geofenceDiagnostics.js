@@ -1,13 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  ScrollView,
-  StyleSheet,
-  Platform,
-  StatusBar,
-} from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Switch } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { getDistance } from 'geolib';
 
@@ -15,10 +8,20 @@ import { startWatchingLocation } from '../gps/LocationService';
 import { UIT_GEOFENCE } from '../../config/geofenceConfig';
 import { GeofenceMonitor } from './geofenceEngine';
 import { calculateDistance } from './geoFenceHelper';
+import { colors, radius, spacing } from '../../theme/tokens';
+
+const LOG_ICONS = {
+  ENTER: { name: 'log-in-outline', color: colors.secondary },
+  EXIT: { name: 'log-out-outline', color: colors.danger },
+  DWELL: { name: 'time-outline', color: colors.primary },
+  NOISE: { name: 'warning-outline', color: colors.warning },
+  INFO: { name: 'information-circle-outline', color: colors.textMuted },
+};
 
 export default function GeofenceDiagnostics({ onClose = null }) {
   const [running, setRunning] = useState(false);
   const [stationaryMode, setStationaryMode] = useState(false);
+  const stationaryRef = useRef(false);
   const [logs, setLogs] = useState([]);
   const [report, setReport] = useState(null);
   const [currentInfo, setCurrentInfo] = useState(null);
@@ -46,12 +49,9 @@ export default function GeofenceDiagnostics({ onClose = null }) {
   };
 
   // Ghi nhận sự kiện
-  const addLog = (message) => {
-    const time = new Date().toLocaleTimeString();
-
-    setLogs((oldLogs) =>
-      [`[${time}] ${message}`, ...oldLogs].slice(0, 60)
-    );
+  const addLog = (message, type = 'INFO') => {
+    const time = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+    setLogs((oldLogs) => [{ id: `${Date.now()}-${Math.random()}`, time, type, message }, ...oldLogs].slice(0, 60));
   };
 
   // Xử lý một tọa độ GPS
@@ -71,7 +71,7 @@ export default function GeofenceDiagnostics({ onClose = null }) {
 
     if (evaluation.ignored) {
       d.ignoredSamples++;
-      addLog(`BỎ QUA mẫu nhiễu (accuracy = ±${accuracy?.toFixed(1)}m > ${UIT_GEOFENCE.maxAccuracyMeters}m)`);
+      addLog(`Bỏ qua mẫu nhiễu (±${accuracy?.toFixed(1)} m > ${UIT_GEOFENCE.maxAccuracyMeters} m)`, 'NOISE');
       setCurrentInfo((prev) =>
         prev
           ? {
@@ -130,24 +130,24 @@ export default function GeofenceDiagnostics({ onClose = null }) {
 
       if (evaluation.event === 'ENTER') {
         d.entries.push({ crossingTime, latency });
-        addLog(`ĐI VÀO Geofence (ENTER) - Độ trễ: ${latency.toFixed(0)} ms`);
+        addLog(`ENTER · độ trễ ${latency.toFixed(0)} ms`, 'ENTER');
       } else {
         d.exits.push({ crossingTime, latency });
-        addLog(`ĐI RA Geofence (EXIT) - Độ trễ: ${latency.toFixed(0)} ms`);
+        addLog(`EXIT · độ trễ ${latency.toFixed(0)} ms`, 'EXIT');
       }
     } else if (evaluation.event === 'DWELL') {
       const dwellSecs = Math.round(evaluation.dwellDurationMs / 1000);
       d.dwells.push({ time: now, dwellDurationMs: evaluation.dwellDurationMs });
-      addLog(`LƯU TRÚ Geofence (DWELL) - Ở trong vùng ${dwellSecs} giây`);
+      addLog(`DWELL · trong vùng ${dwellSecs} giây`, 'DWELL');
     }
 
     d.previous = current;
 
     // Kiểm tra GPS Drift khi thiết bị đứng yên
-    if (stationaryMode) {
+    if (stationaryRef.current) {
       if (!d.anchor) {
         d.anchor = { latitude, longitude };
-        addLog('Đã thiết lập tọa độ gốc kiểm tra GPS Drift.');
+        addLog('Đã đặt tọa độ gốc để đo GPS Drift');
       } else {
         const drift = calculateDistance(
           d.anchor.latitude,
@@ -187,6 +187,9 @@ export default function GeofenceDiagnostics({ onClose = null }) {
     setReport(null);
     setCurrentInfo(null);
 
+    stationaryRef.current = false;
+    setStationaryMode(false);
+
     // Truyền object cấu hình chuẩn cho LocationService.startWatchingLocation
     const gpsSubscription = await startWatchingLocation(processLocation, {
       accuracy: Location.Accuracy.High,
@@ -201,7 +204,7 @@ export default function GeofenceDiagnostics({ onClose = null }) {
 
     subscription.current = gpsSubscription;
     setRunning(true);
-    addLog('Bắt đầu kiểm thử Geofence (1s/mẫu, lọc ±45m, Hysteresis +15m, DWELL 30s).');
+    addLog('Bắt đầu kiểm thử (1 mẫu/giây)');
   };
 
   // Dừng kiểm thử và tổng hợp kết quả
@@ -241,7 +244,7 @@ export default function GeofenceDiagnostics({ onClose = null }) {
     };
 
     setReport(result);
-    addLog('Đã dừng kiểm thử và tạo báo cáo.');
+    addLog('Đã dừng kiểm thử và tạo báo cáo');
   };
 
   // Dọn dẹp GPS khi rời màn hình
@@ -254,117 +257,157 @@ export default function GeofenceDiagnostics({ onClose = null }) {
     };
   }, []);
 
+  const toggleDrift = (enabled) => {
+    stationaryRef.current = enabled;
+    setStationaryMode(enabled);
+    if (data.current) {
+      data.current.anchor = null;
+      data.current.maxDrift = 0;
+    }
+  };
+
+  const statusTone =
+    currentInfo?.status === 'INSIDE'
+      ? { bg: colors.secondaryLight, fg: colors.secondary, label: 'Trong vùng' }
+      : currentInfo?.inBufferZone
+      ? { bg: colors.warningLight, fg: colors.warningDark, label: 'Vùng đệm' }
+      : { bg: colors.surfaceMuted, fg: colors.textSecondary, label: 'Ngoài vùng' };
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
-      <View style={styles.headerRow}>
-        <Text style={styles.title}>🧪 Geofence Diagnostics</Text>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <View style={styles.header}>
         {typeof onClose === 'function' && (
-          <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
-            <Text style={styles.closeBtnText}>← Quay lại Bản đồ</Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại bản đồ"
+            style={styles.backBtn}
+            onPress={onClose}
+            hitSlop={8}
+          >
+            <Ionicons name="arrow-back" size={22} color={colors.text} />
           </TouchableOpacity>
         )}
-      </View>
-
-      <View style={styles.configCard}>
-        <Text style={styles.configText}>
-          Vùng: {UIT_GEOFENCE.name} ({UIT_GEOFENCE.radius}m)
-        </Text>
-        <Text style={styles.configSubText}>
-          Vùng đệm Hysteresis: +{UIT_GEOFENCE.hysteresisMeters}m | Lọc nhiễu: &gt;
-          {UIT_GEOFENCE.maxAccuracyMeters}m | Xác nhận: {UIT_GEOFENCE.confirmSamples} mẫu | DWELL:{' '}
-          {UIT_GEOFENCE.dwellTimeMs / 1000}s
-        </Text>
-      </View>
-
-      <View style={styles.buttons}>
-        <TouchableOpacity
-          style={[styles.actionBtn, running ? styles.btnDisabled : styles.btnPrimary]}
-          onPress={startTest}
-          disabled={running}
-        >
-          <Text style={styles.actionBtnText}>
-            {running ? '⏳ Đang kiểm thử...' : '▶ Bắt đầu'}
+        <View style={styles.headerText}>
+          <Text style={styles.title} numberOfLines={1}>
+            Geofence Diagnostics
           </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.actionBtn, !running ? styles.btnDisabled : styles.btnDanger]}
-          onPress={stopTest}
-          disabled={!running}
-        >
-          <Text style={styles.actionBtnText}>⏹ Dừng kiểm thử</Text>
-        </TouchableOpacity>
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {UIT_GEOFENCE.name}
+          </Text>
+        </View>
       </View>
 
-      <TouchableOpacity
-        style={[
-          styles.actionBtn,
-          !running ? styles.btnDisabled : stationaryMode ? styles.btnWarning : styles.btnSecondary,
-        ]}
-        onPress={() => {
-          setStationaryMode((old) => !old);
+      <View style={styles.chips}>
+        {[
+          `R ${UIT_GEOFENCE.radius} m`,
+          `Hysteresis +${UIT_GEOFENCE.hysteresisMeters} m`,
+          `Lọc > ${UIT_GEOFENCE.maxAccuracyMeters} m`,
+          `Xác nhận ${UIT_GEOFENCE.confirmSamples} mẫu`,
+          `DWELL ${UIT_GEOFENCE.dwellTimeMs / 1000} s`,
+        ].map((label) => (
+          <View key={label} style={styles.chip}>
+            <Text style={styles.chipText}>{label}</Text>
+          </View>
+        ))}
+      </View>
 
-          if (data.current) {
-            data.current.anchor = null;
-            data.current.maxDrift = 0;
-          }
-        }}
-        disabled={!running}
-      >
-        <Text style={styles.actionBtnText}>
-          {stationaryMode ? '📍 Tắt kiểm tra GPS Drift' : '📍 Bật kiểm tra GPS Drift'}
-        </Text>
-      </TouchableOpacity>
+      <View style={styles.card}>
+        {running ? (
+          <View style={styles.runningRow}>
+            <View style={styles.liveDot} />
+            <Text style={styles.runningText} numberOfLines={1}>
+              Đang ghi · {currentInfo?.samples ?? 0} mẫu
+            </Text>
+            <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnDanger]} onPress={stopTest}>
+              <Ionicons name="stop" size={16} color={colors.onPrimary} />
+              <Text style={styles.btnText}>Dừng</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnPrimary]} onPress={startTest}>
+            <Ionicons name="play" size={16} color={colors.onPrimary} />
+            <Text style={styles.btnText}>{report ? 'Kiểm thử lại' : 'Bắt đầu kiểm thử'}</Text>
+          </TouchableOpacity>
+        )}
+
+        <View style={styles.divider} />
+
+        <View style={styles.toggleRow}>
+          <Ionicons name="locate-outline" size={20} color={running ? colors.primary : colors.textMuted} />
+          <View style={styles.toggleText}>
+            <Text style={[styles.toggleTitle, !running && styles.muted]}>Đo GPS Drift</Text>
+            <Text style={styles.toggleHint}>Bật khi đặt máy đứng yên</Text>
+          </View>
+          <Switch
+            accessibilityLabel="Đo GPS Drift"
+            value={stationaryMode}
+            onValueChange={toggleDrift}
+            disabled={!running}
+            trackColor={{ true: colors.primary, false: colors.border }}
+          />
+        </View>
+      </View>
 
       {currentInfo && (
-        <View style={styles.section}>
-          <Text style={styles.heading}>GPS hiện tại & Đối chiếu Geolib</Text>
-          <Text>
-            Trạng thái: {currentInfo.status}
-            {currentInfo.inBufferZone ? ' (Trong vùng đệm Hysteresis)' : ''}
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>GPS hiện tại</Text>
+            <View style={[styles.badge, { backgroundColor: statusTone.bg }]}>
+              <Text style={[styles.badgeText, { color: statusTone.fg }]}>{statusTone.label}</Text>
+            </View>
+          </View>
+          <Row label="Khoảng cách (Haversine)" value={`${currentInfo.distance?.toFixed(2)} m`} />
+          <Row label="Khoảng cách (geolib)" value={`${currentInfo.geolibDistance} m`} />
+          <Row label="Sai lệch Haversine / geolib" value={`${currentInfo.crossCheckDiff.toFixed(2)} m`} />
+          <Row
+            label="Độ chính xác"
+            value={currentInfo.accuracy != null ? `±${currentInfo.accuracy.toFixed(1)} m` : '—'}
+          />
+          <Row label="Thời gian trong vùng" value={`${currentInfo.dwellSeconds} s`} />
+          <Row label="Mẫu nhận / bỏ qua" value={`${currentInfo.samples} / ${currentInfo.ignoredSamples}`} />
+          <Row label="GPS Drift lớn nhất" value={`${currentInfo.maxDrift.toFixed(2)} m`} />
+          <Text style={styles.coords}>
+            {currentInfo.latitude.toFixed(6)}, {currentInfo.longitude.toFixed(6)}
           </Text>
-          <Text>Thời gian lưu trú (DWELL): {currentInfo.dwellSeconds} giây</Text>
-          <Text>Khoảng cách (Haversine): {currentInfo.distance?.toFixed(2)} m</Text>
-          <Text>Khoảng cách (geolib): {currentInfo.geolibDistance} m</Text>
-          <Text>Sai lệch Haversine vs geolib: {currentInfo.crossCheckDiff.toFixed(2)} m</Text>
-          <Text>
-            Độ chính xác GPS:{' '}
-            {currentInfo.accuracy != null ? `±${currentInfo.accuracy.toFixed(1)} m` : 'N/A'}
-          </Text>
-          <Text>
-            Tọa độ: {currentInfo.latitude.toFixed(6)}, {currentInfo.longitude.toFixed(6)}
-          </Text>
-          <Text>
-            Mẫu nhận / Bỏ qua (nhiễu): {currentInfo.samples} / {currentInfo.ignoredSamples}
-          </Text>
-          <Text>GPS Drift lớn nhất: {currentInfo.maxDrift.toFixed(2)} m</Text>
         </View>
       )}
 
       {report && (
-        <View style={styles.section}>
-          <Text style={styles.heading}>Báo cáo kiểm thử tổng hợp</Text>
-          <Text>Tổng số mẫu GPS: {report.samples} (Đã lọc nhiễu: {report.ignoredSamples})</Text>
-          <Text>Số lần đi vào (ENTER): {report.entries}</Text>
-          <Text>Số lần lưu trú (DWELL): {report.dwells}</Text>
-          <Text>Số lần đi ra (EXIT): {report.exits}</Text>
-          <Text>Số lần đổi trạng thái: {report.stateChanges}</Text>
-          <Text>Độ trễ phát hiện trung bình: {report.averageLatency.toFixed(2)} ms</Text>
-          <Text>Độ chính xác GPS trung bình: {report.averageAccuracy.toFixed(2)} m</Text>
-          <Text>Sai lệch tối đa Haversine vs geolib: {report.maxCrossCheckDiff.toFixed(2)} m</Text>
-          <Text>GPS Drift lớn nhất: {report.maxDrift.toFixed(2)} m</Text>
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Báo cáo kiểm thử</Text>
+          <View style={styles.tiles}>
+            {[
+              ['ENTER', report.entries],
+              ['DWELL', report.dwells],
+              ['EXIT', report.exits],
+            ].map(([label, count]) => (
+              <View key={label} style={styles.tile}>
+                <Ionicons name={LOG_ICONS[label].name} size={18} color={LOG_ICONS[label].color} />
+                <Text style={styles.tileValue}>{count}</Text>
+                <Text style={styles.tileLabel}>{label}</Text>
+              </View>
+            ))}
+          </View>
+          <Row label="Độ trễ phát hiện TB" value={`${(report.averageLatency / 1000).toFixed(2)} s`} />
+          <Row label="Độ chính xác GPS TB" value={`${report.averageAccuracy.toFixed(2)} m`} />
+          <Row label="Sai lệch Haversine / geolib tối đa" value={`${report.maxCrossCheckDiff.toFixed(2)} m`} />
+          <Row label="GPS Drift lớn nhất" value={`${report.maxDrift.toFixed(2)} m`} />
+          <Row label="Tổng mẫu / đã lọc nhiễu" value={`${report.samples} / ${report.ignoredSamples}`} />
+          <Row label="Số lần đổi trạng thái" value={String(report.stateChanges)} />
         </View>
       )}
 
-      <View style={styles.section}>
-        <Text style={styles.heading}>Nhật ký sự kiện</Text>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Nhật ký sự kiện</Text>
         {logs.length === 0 ? (
-          <Text style={styles.emptyLog}>Chưa có sự kiện nào. Nhấn &ldquo;Bắt đầu&rdquo; để kiểm thử.</Text>
+          <Text style={styles.emptyLog}>Chưa có sự kiện. Bấm “Bắt đầu kiểm thử”.</Text>
         ) : (
-          logs.map((log, index) => (
-            <Text key={index} style={styles.log}>
-              {log}
-            </Text>
+          logs.map((log) => (
+            <View key={log.id} style={styles.logRow}>
+              <Ionicons name={LOG_ICONS[log.type].name} size={16} color={LOG_ICONS[log.type].color} />
+              <Text style={styles.logTime}>{log.time}</Text>
+              <Text style={styles.logText}>{log.message}</Text>
+            </View>
           ))
         )}
       </View>
@@ -372,108 +415,102 @@ export default function GeofenceDiagnostics({ onClose = null }) {
   );
 }
 
+function Row({ label, value }) {
+  return (
+    <View style={styles.row}>
+      <Text style={styles.rowLabel}>{label}</Text>
+      <Text style={styles.rowValue}>{value}</Text>
+    </View>
+  );
+}
+
+const tabular = { fontVariant: ['tabular-nums'] };
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#fff',
-  },
-  contentContainer: {
-    padding: 16,
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 12 : 16,
-    paddingBottom: 40,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#003366',
-  },
-  closeBtn: {
-    backgroundColor: '#E9ECEF',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  closeBtnText: {
-    color: '#003366',
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  configCard: {
-    backgroundColor: '#EBF3FA',
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 10,
-  },
-  configText: {
-    fontWeight: '700',
-    color: '#003366',
-    marginBottom: 4,
-  },
-  configSubText: {
-    fontSize: 12,
-    color: '#355070',
-  },
-  buttons: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginVertical: 10,
-    gap: 10,
-  },
-  actionBtn: {
-    flex: 1,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  btnPrimary: {
-    backgroundColor: '#0066CC',
-  },
-  btnSecondary: {
-    backgroundColor: '#17A2B8',
-  },
-  btnWarning: {
-    backgroundColor: '#E67E22',
-  },
-  btnDanger: {
-    backgroundColor: '#D9534F',
-  },
-  btnDisabled: {
-    backgroundColor: '#BDBDBD',
-  },
-  actionBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  section: {
-    marginTop: 16,
-    padding: 12,
-    backgroundColor: '#F5F7FA',
-    borderRadius: 10,
+  container: { flex: 1, backgroundColor: colors.background },
+  content: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.md },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.full,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#E3E8EF',
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  heading: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#003366',
-    marginBottom: 8,
+  headerText: { flex: 1 },
+  title: { fontSize: 20, fontWeight: '700', color: colors.text },
+  subtitle: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    backgroundColor: colors.primaryLight,
   },
-  log: {
-    fontSize: 12.5,
-    color: '#222',
-    marginBottom: 5,
+  chipText: { fontSize: 12, fontWeight: '600', color: colors.primaryDark },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  emptyLog: {
-    fontSize: 13,
-    color: '#666',
-    fontStyle: 'italic',
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.xs,
   },
+  cardTitle: { fontSize: 15, fontWeight: '700', color: colors.text, marginBottom: spacing.xs },
+  btn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+  },
+  btnPrimary: { backgroundColor: colors.primary },
+  btnDanger: { backgroundColor: colors.danger },
+  btnText: { color: colors.onPrimary, fontWeight: '700', fontSize: 14 },
+  runningRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  liveDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.danger },
+  runningText: { flex: 1, fontSize: 14, fontWeight: '600', color: colors.text, ...tabular },
+  divider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.md },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  toggleText: { flex: 1 },
+  toggleTitle: { fontSize: 14, fontWeight: '600', color: colors.text },
+  toggleHint: { fontSize: 12, color: colors.textMuted },
+  muted: { color: colors.textMuted },
+  badge: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.full },
+  badgeText: { fontSize: 12, fontWeight: '700' },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.surfaceMuted,
+  },
+  rowLabel: { flex: 1, fontSize: 13, color: colors.textSecondary },
+  rowValue: { fontSize: 13, fontWeight: '700', color: colors.text, ...tabular },
+  coords: { marginTop: spacing.sm, fontSize: 12, color: colors.textMuted, ...tabular },
+  tiles: { flexDirection: 'row', gap: spacing.sm, marginVertical: spacing.sm },
+  tile: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.background,
+  },
+  tileValue: { fontSize: 20, fontWeight: '700', color: colors.text, marginTop: 2, ...tabular },
+  tileLabel: { fontSize: 11, fontWeight: '600', color: colors.textSecondary },
+  emptyLog: { fontSize: 13, color: colors.textMuted },
+  logRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, paddingVertical: 4 },
+  logTime: { fontSize: 12, color: colors.textMuted, ...tabular },
+  logText: { flex: 1, fontSize: 13, color: colors.text },
 });
