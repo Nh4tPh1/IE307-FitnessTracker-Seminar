@@ -67,18 +67,18 @@ export default function MainTabNavigator() {
         options={{ title: t('tabs.history'), headerShown: false }}
       />
       <Tab.Screen
-        name="Profile"
-        component={ProfileScreen}
-        options={{ title: t('tabs.profile') }}
-      />
-      <Tab.Screen
         name="Geofences"
         component={GeofenceManagerScreen}
         options={{
           title: t('tabs.geofences'),
           headerShown: false,
         }}
-      />      
+      />
+      <Tab.Screen
+        name="Profile"
+        component={ProfileScreen}
+        options={{ title: t('tabs.profile') }}
+      />
     </Tab.Navigator>
   );
 }

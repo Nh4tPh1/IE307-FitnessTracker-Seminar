@@ -4,11 +4,26 @@ appId: com.uit.ie307.fitnesstrackerseminar
     clearState: true
 - assertVisible: "Dùng nhanh tài khoản Offline.*"
 - tapOn: "Dùng nhanh tài khoản Offline.*"
+- tapOn:
+    text: "Cho phép|Allow"
+    optional: true
+- tapOn:
+    text: "Trong khi dùng ứng dụng|While using the app"
+    optional: true
 - assertVisible: "Trang chủ"
 - tapOn: "Bắt đầu nhanh"
+- tapOn:
+    text: "Cho phép|Allow"
+    optional: true
+- tapOn:
+    text: "Trong khi dùng ứng dụng|While using the app"
+    optional: true
 - assertVisible: "Theo dõi"
 - tapOn: "Bắt đầu"
 - tapOn: "Kết thúc"
+- tapOn:
+    text: "Giữ lộ trình trên bản đồ|Đóng|OK"
+    optional: true
 - tapOn: "Lịch sử"
 - tapOn: "Thống kê"
 - assertVisible: "Thống kê & Xu hướng"

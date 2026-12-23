@@ -946,6 +946,7 @@ async function runTests() {
 
   const pushedWorkoutsBatch = [];
   const pushedGeofencesBatch = [];
+  const deletedGeofencesBatch = [];
   const remoteWorkoutFromOtherDevice = toSupabaseWorkoutRow(
     createWorkoutRecordDraft({
       id: 'wrk_A_cloud',
@@ -962,6 +963,17 @@ async function runTests() {
       routeSegments: [[{ latitude: 10.86, longitude: 106.79 }]],
     })
   );
+  const remoteDeletedWorkoutFromOtherDevice = {
+    ...remoteWorkoutFromOtherDevice,
+    id: 'wrk_A_cloud_deleted',
+    deleted_at: nowTs - 60_000,
+  };
+  await repo.insertWorkout(fromSupabaseWorkoutRow(remoteWorkoutFromOtherDevice));
+  await repo.insertWorkout({
+    ...fromSupabaseWorkoutRow(remoteDeletedWorkoutFromOtherDevice),
+    deletedAt: null,
+    synced: 1,
+  });
 
   // Stale cloud version of wrk_A_pending must NOT overwrite local unsynced edit
   await repo.insertWorkout(
@@ -981,6 +993,7 @@ async function runTests() {
     })
   );
 
+  let mockRemoteGeofences = [];
   const createMockSupabase = (options = {}) => ({
     auth: {
       getSession: async () => ({ data: { session: { user: { id: 'user_A' } } } }),
@@ -989,28 +1002,41 @@ async function runTests() {
       upsert: async (rows) => {
         if (options.onUpsert) await options.onUpsert(table, rows);
         if (table === 'workouts') pushedWorkoutsBatch.push(...rows);
-        if (table === 'geofences') pushedGeofencesBatch.push(...rows);
+        if (table === 'geofences') {
+          pushedGeofencesBatch.push(...rows);
+          mockRemoteGeofences = rows;
+        }
         return { error: null };
       },
+      delete: () => ({
+        eq: () => ({
+          in: async (_col, ids) => {
+            if (table === 'geofences') {
+              deletedGeofencesBatch.push(...ids);
+              mockRemoteGeofences = mockRemoteGeofences.filter((g) => !ids.includes(g.id));
+            }
+            return { error: null };
+          },
+        }),
+      }),
       select: () => ({
         eq: () => ({
-          is: () => ({
-            order: () => ({
-              limit: async () => ({
-                data:
-                  table === 'workouts'
-                    ? [
-                        remoteWorkoutFromOtherDevice,
-                        { ...remoteWorkoutFromOtherDevice, id: 'wrk_A_pending', distance_meters: 111 },
-                      ]
-                    : [],
-                error: null,
-              }),
+          order: () => ({
+            limit: async () => ({
+              data:
+                table === 'workouts'
+                  ? [
+                      remoteWorkoutFromOtherDevice,
+                      remoteDeletedWorkoutFromOtherDevice,
+                      { ...remoteWorkoutFromOtherDevice, id: 'wrk_A_pending', distance_meters: 111 },
+                    ]
+                  : [],
+              error: null,
             }),
           }),
           then: (resolve) =>
             Promise.resolve({
-              data: [],
+              data: table === 'geofences' ? mockRemoteGeofences : [],
               error: null,
             }).then(resolve),
         }),
@@ -1018,22 +1044,68 @@ async function runTests() {
     }),
   });
 
-  // Normal push/pull sync
+  // Normal push/pull sync (including pulling soft-deleted workout from cloud)
   const syncRes = await syncUserData('user_A', {
     repo,
     supabase: createMockSupabase(),
   });
   const unsyncedAfter = await repo.getUnsyncedWorkouts('user_A');
   const pulledWorkoutRow = await repo.getWorkoutById('user_A', 'wrk_A_cloud');
+  const pulledDeletedRow = await repo.getWorkoutById('user_A', 'wrk_A_cloud_deleted');
   assert(
     syncRes.status === 'synced' &&
       syncRes.pushedWorkouts === 2 &&
-      syncRes.pulledWorkouts === 2 &&
+      syncRes.pulledWorkouts === 3 &&
       syncRes.pushedGeofences === 1 &&
       unsyncedAfter.length === 0 &&
       pulledWorkoutRow !== null &&
-      pulledWorkoutRow.distanceMeters === 3500,
-    'syncUserData pushes unsynced rows (synced 0->1) and pulls remote workouts cleanly'
+      pulledWorkoutRow.distanceMeters === 3500 &&
+      pulledDeletedRow?.deletedAt !== null,
+    'syncUserData pushes unsynced rows (synced 0->1) and pulls remote workouts including cloud soft-deletes'
+  );
+
+  // Offline geofence deletion queues tombstone, resists stale cloud pull, then pushes delete cleanly
+  const tempGf = createGeofenceRecordDraft({
+    id: 'gf_A_temp_del',
+    userId: 'user_A',
+    name: 'Temp Zone',
+    latitude: 10.87,
+    longitude: 106.803,
+    radius: 120,
+    synced: 1,
+  });
+  await repo.upsertGeofence(tempGf);
+  await repo.deleteGeofence('user_A', 'gf_A_temp_del');
+  const pendingDelIds = await repo.getPendingGeofenceDeletes('user_A');
+  // Even if remote still lists gf_A_temp_del before delete finishes, upsertCloudGeofences keeps it deleted
+  await repo.upsertCloudGeofences('user_A', [tempGf]);
+  const blockedResurrect = (await repo.getGeofencesForUser('user_A')).some(
+    (g) => g.id === 'gf_A_temp_del'
+  );
+  mockRemoteGeofences = [
+    ...mockRemoteGeofences,
+    {
+      id: tempGf.id,
+      user_id: tempGf.userId,
+      name: tempGf.name,
+      latitude: tempGf.latitude,
+      longitude: tempGf.longitude,
+      radius: tempGf.radius,
+      hysteresis_meters: tempGf.hysteresisMeters,
+      dwell_time_ms: tempGf.dwellTimeMs,
+      enabled: tempGf.enabled,
+      notify_on_enter: tempGf.notifyOnEnter,
+      notify_on_exit: tempGf.notifyOnExit,
+    },
+  ];
+  await syncUserData('user_A', { repo, supabase: createMockSupabase() });
+  const remainingPendingDel = await repo.getPendingGeofenceDeletes('user_A');
+  assert(
+    pendingDelIds.includes('gf_A_temp_del') &&
+      !blockedResurrect &&
+      deletedGeofencesBatch.includes('gf_A_temp_del') &&
+      remainingPendingDel.length === 0,
+    'Offline geofence deletion queues tombstone, blocks resurrection and pushes delete to Supabase'
   );
 
   // Stale local edit (synced=0) protection during pull + race abort
@@ -1667,6 +1739,31 @@ async function runTests() {
       Boolean(w4PkgJson.scripts?.['test:jest']) &&
       Boolean(w4PkgJson.scripts?.['verify:all']),
     '.gitignore protects .env/.apk/.aab artifacts and package.json exposes verify:all pipeline'
+  );
+
+  const locServiceSrc = fs.readFileSync(
+    path.join(PROJECT_DIR, 'src/modules/gps/LocationService.js'),
+    'utf8'
+  );
+  const mapScreenSrc = fs.readFileSync(
+    path.join(PROJECT_DIR, 'src/modules/gps/MapScreen.js'),
+    'utf8'
+  );
+  const bgTaskSrc = fs.readFileSync(
+    path.join(PROJECT_DIR, 'src/modules/background/backgroundTask.js'),
+    'utf8'
+  );
+  assert(
+    locServiceSrc.includes('distanceInterval,') &&
+      diagContent.includes('distanceInterval: 0'),
+    'LocationService & geofenceDiagnostics pass distanceInterval (Android expo-location compliant)'
+  );
+  assert(
+    mapScreenSrc.includes('multiGeofenceManager') &&
+      mapScreenSrc.includes('recordGeofenceEvent') &&
+      mapScreenSrc.includes('watcherRequestIdRef') &&
+      bgTaskSrc.includes("notifications.foregroundTitle"),
+    'MapScreen integrates MultiGeofenceManager, recordGeofenceEvent, watcher race guard & i18n background notice'
   );
 
   console.log('\n====================================================');

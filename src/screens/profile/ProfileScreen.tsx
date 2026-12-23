@@ -79,19 +79,16 @@ export default function ProfileScreen() {
     const [throwProbe, setThrowProbe] = useState(false);
     const [avatarBusy, setAvatarBusy] = useState(false);
 
-    const isVietnamese = language === 'vi';
     const avatarUri = isImageAvailable(user?.avatarLocalUri)
         ? user?.avatarLocalUri
         : null;
 
     const showAvatarError = useCallback(() => {
         Alert.alert(
-            isVietnamese ? 'Không thể cập nhật ảnh' : 'Unable to update photo',
-            isVietnamese
-                ? 'Đã xảy ra lỗi khi lưu ảnh đại diện. Vui lòng thử lại.'
-                : 'An error occurred while saving your profile photo. Please try again.'
+            t('profile.avatarErrorTitle'),
+            t('profile.avatarErrorBody')
         );
-    }, [isVietnamese]);
+    }, [t]);
 
     const processImageUri = useCallback(async (uri: string) => {
         setAvatarBusy(true);
@@ -164,10 +161,8 @@ export default function ProfileScreen() {
 
             if (!permission.granted) {
                 Alert.alert(
-                    isVietnamese ? 'Cần quyền truy cập ảnh' : 'Photo permission required',
-                    isVietnamese
-                        ? 'Vui lòng cấp quyền truy cập thư viện ảnh trong phần Cài đặt.'
-                        : 'Please allow photo library access in your device settings.'
+                    t('profile.photoPermTitle'),
+                    t('profile.photoPermBody')
                 );
                 return;
             }
@@ -193,10 +188,8 @@ export default function ProfileScreen() {
 
             if (!permission.granted) {
                 Alert.alert(
-                    isVietnamese ? 'Cần quyền sử dụng camera' : 'Camera permission required',
-                    isVietnamese
-                        ? 'Vui lòng cấp quyền camera trong phần Cài đặt.'
-                        : 'Please allow camera access in your device settings.'
+                    t('profile.cameraPermTitle'),
+                    t('profile.cameraPermBody')
                 );
                 return;
             }
@@ -218,17 +211,17 @@ export default function ProfileScreen() {
         if (avatarBusy) return;
 
         Alert.alert(
-            isVietnamese ? 'Ảnh đại diện' : 'Profile photo',
-            isVietnamese ? 'Chọn cách cập nhật ảnh đại diện' : 'Choose how to update your profile photo',
+            t('profile.avatarMenuTitle'),
+            t('profile.avatarMenuSubtitle'),
             [
                 {
-                    text: isVietnamese ? 'Chọn từ thư viện' : 'Choose from library',
+                    text: t('profile.chooseLibrary'),
                     onPress: () => {
                         void handleChooseAvatar();
                     },
                 },
                 {
-                    text: isVietnamese ? 'Chụp ảnh mới' : 'Take a photo',
+                    text: t('profile.takePhoto'),
                     onPress: () => {
                         void handleTakeAvatar();
                     },
@@ -276,9 +269,7 @@ export default function ProfileScreen() {
                 <View style={styles.avatarSection}>
                     <TouchableOpacity
                         accessibilityRole="button"
-                        accessibilityLabel={
-                            isVietnamese ? 'Thay đổi ảnh đại diện' : 'Change profile photo'
-                        }
+                        accessibilityLabel={t('profile.changeAvatarLabel')}
                         disabled={avatarBusy}
                         onPress={handleAvatarMenu}
                         style={styles.avatarButton}
@@ -299,12 +290,8 @@ export default function ProfileScreen() {
 
                     <Text style={styles.avatarHint}>
                         {avatarBusy
-                            ? isVietnamese
-                                ? 'Đang lưu ảnh...'
-                                : 'Saving photo...'
-                            : isVietnamese
-                                ? 'Nhấn vào ảnh để thay đổi'
-                                : 'Tap photo to change'}
+                            ? t('profile.savingAvatar')
+                            : t('profile.tapToChangeAvatar')}
                     </Text>
                 </View>
 

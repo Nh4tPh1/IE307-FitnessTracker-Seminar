@@ -11,14 +11,18 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation, usePreventRemove } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, usePreventRemove } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import FitnessMapView from '../../components/FitnessMapView';
 import { ACTIVITY_LIST, ACTIVITY_TYPES } from '../../config/activityTypes';
 import { UIT_GEOFENCE } from '../../config/geofenceConfig';
 import { invalidateUserFitnessQueries, syncUserData } from '../../services/api/cloudSyncService';
-import { initLocalDb, insertWorkout } from '../../services/database/localDb';
+import {
+  initLocalDb,
+  insertWorkout,
+  seedDefaultGeofenceForUser,
+} from '../../services/database/localDb';
 import { createWorkoutRecordDraft } from '../../services/database/schemaContract';
 import {
   calculateCalories,
@@ -33,6 +37,7 @@ import { useTrackingStore } from '../../store/useTrackingStore';
 import { colors, radius, spacing } from '../../theme/tokens';
 import {
   dispatchGeofenceNotification,
+  recordGeofenceEvent,
   startBackgroundTask,
   stopBackgroundTask,
   syncBackgroundLocationConfig,
@@ -42,7 +47,7 @@ import { batteryOptimizer, subscribePedometerSafely } from '../benchmark/battery
 import { metricsLogger } from '../benchmark/metricsLogger';
 import { calculateDistance } from '../geofencing/geoFenceHelper';
 import GeofenceDiagnostics from '../geofencing/geofenceDiagnostics';
-import { uitGeofenceMonitor } from '../geofencing/geofenceEngine';
+import { multiGeofenceManager } from '../geofencing/geofenceEngine';
 import {
   getCurrentLocation,
   isSignificantMovement,
@@ -92,6 +97,7 @@ export default function MapScreen() {
   const insets = useSafeAreaInsets();
 
   const user = useAuthStore((s) => s.user);
+  const userId = user?.uid ?? '';
   const activityType = useTrackingStore((s) => s.activityType);
   const setActivityType = useTrackingStore((s) => s.setActivityType);
   const autoContextBattery = useTrackingStore((s) => s.autoContextBattery);
@@ -118,6 +124,8 @@ export default function MapScreen() {
   const [distanceToUit, setDistanceToUit] = useState(null);
   const [isInGeofence, setIsInGeofence] = useState(false);
   const [geofenceEventLabel, setGeofenceEventLabel] = useState(null);
+  const [activeZoneName, setActiveZoneName] = useState(null);
+  const [geofences, setGeofences] = useState([]);
 
   // Chế độ tối ưu pin, thống kê gói tin GPS & Modal Diagnostics
   const [gpsMode, setGpsMode] = useState(batteryOptimizer.getCurrentConfig().name);
@@ -135,6 +143,7 @@ export default function MapScreen() {
   const pedometerSubRef = useRef(null);
   const mapRef = useRef(null);
   const locationSubscription = useRef(null);
+  const watcherRequestIdRef = useRef(0);
   const timerRef = useRef(null);
   const isMountedRef = useRef(true);
   const diagnosticsWasOpenRef = useRef(false);
@@ -142,18 +151,58 @@ export default function MapScreen() {
 
   const syncUiFromMonitor = useCallback(() => {
     if (!isMountedRef.current) return;
-    if (uitGeofenceMonitor.confirmedInside !== null) {
-      setIsInGeofence(uitGeofenceMonitor.confirmedInside === true);
+    const enabledZones = multiGeofenceManager
+      .getGeofences()
+      .filter((g) => g.enabled !== false && g.enabled !== 0);
+    setGeofences(multiGeofenceManager.getGeofences());
+
+    let insideZone = null;
+    let insideState = null;
+    let nearestDist = null;
+
+    for (const z of enabledZones) {
+      const st = multiGeofenceManager.getGeofenceState(z.id);
+      if (!st) continue;
+      if (st.lastDistance != null && (nearestDist == null || st.lastDistance < nearestDist)) {
+        nearestDist = st.lastDistance;
+      }
+      if (st.confirmedInside && (!insideState || (st.dwellTriggered && !insideState.dwellTriggered))) {
+        insideZone = z;
+        insideState = st;
+      }
     }
-    if (uitGeofenceMonitor.lastDistance != null) {
-      setDistanceToUit(Math.round(uitGeofenceMonitor.lastDistance));
-    }
+
+    setIsInGeofence(Boolean(insideZone));
+    setActiveZoneName(insideZone ? insideZone.name : null);
+    setDistanceToUit(
+      insideState?.lastDistance != null
+        ? Math.round(insideState.lastDistance)
+        : nearestDist != null
+        ? Math.round(nearestDist)
+        : null
+    );
     setGeofenceEventLabel(
-      uitGeofenceMonitor.dwellTriggered && uitGeofenceMonitor.confirmedInside
-        ? 'DWELL'
-        : uitGeofenceMonitor.lastEvent
+      insideState?.dwellTriggered ? 'DWELL' : insideZone ? 'ENTER' : null
     );
   }, []);
+
+  const loadActiveGeofences = useCallback(async () => {
+    if (!userId) return;
+    try {
+      await initLocalDb();
+      await seedDefaultGeofenceForUser(userId);
+      await multiGeofenceManager.loadGeofences(userId);
+      syncUiFromMonitor();
+    } catch (err) {
+      console.warn('[MapScreen] Failed loading geofences:', err?.message ?? err);
+    }
+  }, [syncUiFromMonitor, userId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadActiveGeofences();
+    }, [loadActiveGeofences])
+  );
 
   useEffect(() => {
     trackingStatusRef.current = trackingStatus;
@@ -173,60 +222,84 @@ export default function MapScreen() {
     batteryOptimizer.setAutoContextEnabled(autoContextBattery);
   }, [autoContextBattery]);
 
-  const updateGeofence = useCallback((coords) => {
-    if (!coords) return null;
-    try {
-      const evaluation = uitGeofenceMonitor.evaluate(coords, Date.now());
-      if (evaluation.ignored) {
-        return evaluation;
-      }
+  const updateGeofence = useCallback(
+    (coords) => {
+      if (!coords) return null;
+      try {
+        const nowTs = Date.now();
+        const evaluations = multiGeofenceManager.processLocationSample(coords, nowTs);
+        if (evaluations.length === 0) {
+          return { ignored: false, evaluations: [] };
+        }
+        if (evaluations.every((e) => e.ignored)) {
+          return { ignored: true, evaluations };
+        }
 
-      if (evaluation.distance != null) {
-        setDistanceToUit(Math.round(evaluation.distance));
-      }
-      setIsInGeofence(evaluation.confirmedInside);
-      setGeofenceEventLabel(
-        uitGeofenceMonitor.dwellTriggered && evaluation.confirmedInside
-          ? 'DWELL'
-          : evaluation.event || uitGeofenceMonitor.lastEvent
-      );
+        const validEvals = evaluations.filter((e) => !e.ignored);
+        const insideEvals = validEvals.filter((e) => e.confirmedInside);
+        const primaryEval =
+          insideEvals.find((e) => e.dwellTriggered) ||
+          insideEvals[0] ||
+          validEvals.reduce((best, cur) =>
+            cur.distance != null && (best?.distance == null || cur.distance < best.distance)
+              ? cur
+              : best
+          , validEvals[0]);
 
-      if (evaluation.event === 'ENTER') {
-        setGeofenceEventLabel('ENTER');
-        Vibration.vibrate(400);
-        triggerHapticNotice(Haptics.NotificationFeedbackType.Success);
-        dispatchGeofenceNotification(evaluation, {
-          canPrompt: true,
-          totalDistanceMeters: totalDistanceRef.current,
-        }).catch((err) => console.warn('Không thể gửi thông báo vào vùng:', err.message));
-      } else if (evaluation.event === 'DWELL') {
-        setGeofenceEventLabel('DWELL');
-        Vibration.vibrate([0, 200, 120, 200]);
-        triggerHapticNotice(Haptics.NotificationFeedbackType.Warning);
-        dispatchGeofenceNotification(evaluation, {
-          canPrompt: true,
-          totalDistanceMeters: totalDistanceRef.current,
-        }).catch((err) => console.warn('Không thể gửi thông báo DWELL:', err.message));
-      } else if (evaluation.event === 'EXIT') {
-        setGeofenceEventLabel('EXIT');
-        Vibration.vibrate(250);
-        triggerHapticNotice(Haptics.NotificationFeedbackType.Warning);
-        dispatchGeofenceNotification(evaluation, {
-          canPrompt: true,
-          totalDistanceMeters: totalDistanceRef.current,
-        }).catch((err) => console.warn('Không thể gửi thông báo rời vùng:', err.message));
-      }
+        setIsInGeofence(insideEvals.length > 0);
+        setActiveZoneName(insideEvals.length > 0 ? primaryEval?.geofence?.name ?? null : null);
+        if (primaryEval?.distance != null) {
+          setDistanceToUit(Math.round(primaryEval.distance));
+        }
 
-      return evaluation;
-    } catch (err) {
-      console.warn('Lỗi kiểm tra Geofence:', err);
-      return null;
-    }
-  }, []);
+        const triggeredEval =
+          validEvals.find((e) => e.event === 'DWELL') ||
+          validEvals.find((e) => e.event === 'ENTER') ||
+          validEvals.find((e) => e.event === 'EXIT');
+        if (triggeredEval?.event) {
+          setGeofenceEventLabel(triggeredEval.event);
+        } else if (primaryEval?.dwellTriggered && primaryEval?.confirmedInside) {
+          setGeofenceEventLabel('DWELL');
+        }
+
+        for (const evaluation of validEvals) {
+          if (!evaluation.event) continue;
+
+          if (evaluation.event === 'ENTER') {
+            Vibration.vibrate(400);
+            triggerHapticNotice(Haptics.NotificationFeedbackType.Success);
+          } else {
+            Vibration.vibrate(evaluation.event === 'DWELL' ? [0, 200, 120, 200] : 250);
+            triggerHapticNotice(Haptics.NotificationFeedbackType.Warning);
+          }
+
+          if (userId) {
+            void recordGeofenceEvent(userId, evaluation, nowTs).catch((err) =>
+              console.warn('[MapScreen] Failed recording geofence event:', err?.message ?? err)
+            );
+          }
+
+          void dispatchGeofenceNotification(evaluation, {
+            canPrompt: true,
+            totalDistanceMeters: totalDistanceRef.current,
+          }).catch((err) =>
+            console.warn('Không thể gửi thông báo Geofence:', err?.message ?? err)
+          );
+        }
+
+        return { ignored: false, evaluations };
+      } catch (err) {
+        console.warn('Lỗi kiểm tra Geofence:', err);
+        return null;
+      }
+    },
+    [userId]
+  );
 
   const handleIncomingLocationRef = useRef(null);
 
   const startGpsWatcher = useCallback(async (config) => {
+    const reqId = ++watcherRequestIdRef.current;
     const sub = await restartLocationWatcher(
       locationSubscription.current,
       (newCoords) => {
@@ -236,9 +309,9 @@ export default function MapScreen() {
       config
     );
 
-    if (isMountedRef.current) {
+    if (isMountedRef.current && watcherRequestIdRef.current === reqId) {
       locationSubscription.current = sub;
-    } else if (sub) {
+    } else if (sub && typeof sub.remove === 'function') {
       sub.remove();
     }
   }, []);
@@ -359,6 +432,8 @@ export default function MapScreen() {
         console.log('[Notification Permission Info]:', err.message);
       }
 
+      await loadActiveGeofences();
+
       const coords = await getCurrentLocation();
       if (coords && isMountedRef.current) {
         setCurrentCoords(coords);
@@ -377,17 +452,19 @@ export default function MapScreen() {
 
     return () => {
       isMountedRef.current = false;
+      watcherRequestIdRef.current += 1;
       appStateSub.remove();
       pedometerSubRef.current?.remove?.();
       locationSubscription.current?.remove?.();
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [startGpsWatcher, syncUiFromMonitor, updateGeofence]);
+  }, [loadActiveGeofences, startGpsWatcher, syncUiFromMonitor, updateGeofence]);
 
   // Tạm nhường GPS watcher khi mở Modal Test Geofence
   useEffect(() => {
     if (showDiagnostics) {
       diagnosticsWasOpenRef.current = true;
+      watcherRequestIdRef.current += 1;
       locationSubscription.current?.remove?.();
       locationSubscription.current = null;
     } else if (diagnosticsWasOpenRef.current) {
@@ -663,6 +740,18 @@ export default function MapScreen() {
   const startCoord = routeSegments[0]?.[0] || null;
   const activityLocked = !isIdle;
 
+  const enabledOverlayGeofences = geofences
+    .filter((g) => g.enabled !== false && g.enabled !== 0)
+    .map((g) => ({
+      id: g.id,
+      name: g.name,
+      latitude: g.latitude,
+      longitude: g.longitude,
+      radius: g.radius,
+      hysteresisMeters: g.hysteresisMeters,
+      activeInside: Boolean(multiGeofenceManager.getGeofenceState(g.id)?.confirmedInside),
+    }));
+
   return (
     <View style={styles.container}>
       <FitnessMapView
@@ -675,17 +764,7 @@ export default function MapScreen() {
         }}
         routeSegments={routeSegments}
         startCoord={startCoord}
-        geofences={[
-          {
-            id: UIT_GEOFENCE.id,
-            name: UIT_GEOFENCE.name,
-            latitude: UIT_GEOFENCE.latitude,
-            longitude: UIT_GEOFENCE.longitude,
-            radius: UIT_GEOFENCE.radius,
-            hysteresisMeters: UIT_GEOFENCE.hysteresisMeters,
-            activeInside: isInGeofence,
-          },
-        ]}
+        geofences={enabledOverlayGeofences}
         showsUserLocation={true}
       />
 
@@ -699,7 +778,7 @@ export default function MapScreen() {
             ]}
           />
           <Text style={styles.chipText} numberOfLines={1}>
-            {isInGeofence ? t('tracking.insideZone') : t('tracking.outsideZone')}
+            {isInGeofence ? activeZoneName || t('tracking.insideZone') : t('tracking.outsideZone')}
             {isInGeofence && geofenceEventLabel === 'DWELL' ? ` · ${t('tracking.dwelling')}` : ''}
           </Text>
           {distanceToUit != null ? (

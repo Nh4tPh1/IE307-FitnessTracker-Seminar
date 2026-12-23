@@ -50,14 +50,16 @@ export const startWatchingLocation = async (onLocationUpdate, options = {}) => {
     const {
       accuracy = Location.Accuracy.BestForNavigation,
       timeInterval = 1000, // Quét mỗi 1 giây
-      distanceFilter = 0, // 0 mét: đảm bảo Android liên tục phát sự kiện khi di chuyển
+      distanceInterval: rawDistanceInterval,
+      distanceFilter,
     } = options;
+    const distanceInterval = rawDistanceInterval ?? distanceFilter ?? 0; // 0 mét: đảm bảo Android liên tục phát sự kiện khi di chuyển
 
     const subscription = await Location.watchPositionAsync(
       {
         accuracy,
         timeInterval,
-        distanceFilter,
+        distanceInterval,
       },
       (location) => {
         if (location && location.coords) {
@@ -82,7 +84,7 @@ export const restartLocationWatcher = async (previousSubscription, onLocationUpd
   return startWatchingLocation(onLocationUpdate, {
     accuracy: config.accuracy,
     timeInterval: config.timeInterval,
-    distanceFilter: config.distanceFilter,
+    distanceInterval: config.distanceInterval ?? config.distanceFilter ?? 0,
   });
 };
 

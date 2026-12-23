@@ -15,6 +15,7 @@ import {
   radius,
   spacing,
 } from '../theme/tokens';
+import { useTranslation } from '../store/useSettingsStore';
 
 import type {
   WorkoutActivityFilter,
@@ -30,23 +31,23 @@ interface FilterBottomSheetProps {
 }
 
 const ACTIVITY_OPTIONS: {
-  label: string;
+  labelKey: string;
   value: WorkoutActivityFilter;
 }[] = [
-  { label: 'Tất cả', value: 'ALL' },
-  { label: 'Đi bộ', value: 'WALK' },
-  { label: 'Chạy bộ', value: 'RUN' },
-  { label: 'Đạp xe', value: 'BIKE' },
+  { labelKey: 'filter.all', value: 'ALL' },
+  { labelKey: 'filter.walk', value: 'WALK' },
+  { labelKey: 'filter.run', value: 'RUN' },
+  { labelKey: 'filter.bike', value: 'BIKE' },
 ];
 
 const DATE_OPTIONS: {
-  label: string;
+  labelKey: string;
   value: WorkoutDateRangeFilter;
 }[] = [
-  { label: 'Tất cả thời gian', value: 'ALL' },
-  { label: '7 ngày gần đây', value: 'LAST_7_DAYS' },
-  { label: '30 ngày gần đây', value: 'LAST_30_DAYS' },
-  { label: '90 ngày gần đây', value: 'LAST_90_DAYS' },
+  { labelKey: 'filter.allTime', value: 'ALL' },
+  { labelKey: 'filter.last7d', value: 'LAST_7_DAYS' },
+  { labelKey: 'filter.last30d', value: 'LAST_30_DAYS' },
+  { labelKey: 'filter.last90d', value: 'LAST_90_DAYS' },
 ];
 
 export default function FilterBottomSheet({
@@ -55,6 +56,7 @@ export default function FilterBottomSheet({
   onApply,
   onCancel,
 }: FilterBottomSheetProps) {
+  const { t } = useTranslation();
   // Trạng thái nháp, chưa ảnh hưởng đến màn hình chính.
   const [draftFilters, setDraftFilters] =
     useState<WorkoutHistoryFilters>(initialFilters);
@@ -78,7 +80,7 @@ export default function FilterBottomSheet({
           style={StyleSheet.absoluteFill}
           onPress={onCancel}
           accessibilityRole="button"
-          accessibilityLabel="Đóng bộ lọc"
+          accessibilityLabel={t('filter.closeFilter')}
         />
 
         <View style={styles.sheet}>
@@ -86,13 +88,13 @@ export default function FilterBottomSheet({
 
           {/* Header */}
           <View style={styles.header}>
-            <Text style={styles.title}>Bộ lọc lịch sử</Text>
+            <Text style={styles.title}>{t('filter.title')}</Text>
 
             <Pressable
               onPress={onCancel}
               hitSlop={10}
               accessibilityRole="button"
-              accessibilityLabel="Đóng"
+              accessibilityLabel={t('filter.close')}
             >
               <Text style={styles.closeText}>✕</Text>
             </Pressable>
@@ -104,7 +106,7 @@ export default function FilterBottomSheet({
           >
             {/* Lọc môn tập */}
             <Text style={styles.sectionTitle}>
-              Môn tập
+              {t('filter.activityType')}
             </Text>
 
             <View style={styles.optionsContainer}>
@@ -134,7 +136,7 @@ export default function FilterBottomSheet({
                         selected && styles.optionTextSelected,
                       ]}
                     >
-                      {option.label}
+                      {t(option.labelKey)}
                     </Text>
                   </Pressable>
                 );
@@ -143,7 +145,7 @@ export default function FilterBottomSheet({
 
             {/* Lọc thời gian */}
             <Text style={styles.sectionTitle}>
-              Khoảng thời gian
+              {t('filter.dateRange')}
             </Text>
 
             <View style={styles.dateOptions}>
@@ -170,10 +172,10 @@ export default function FilterBottomSheet({
                     <Text
                       style={[
                         styles.dateOptionText,
-                        selected && styles.optionTextSelected,
+                        selected && styles.dateOptionTextSelected,
                       ]}
                     >
-                      {option.label}
+                      {t(option.labelKey)}
                     </Text>
 
                     {selected && (
@@ -192,7 +194,7 @@ export default function FilterBottomSheet({
               onPress={onCancel}
               accessibilityRole="button"
             >
-              <Text style={styles.cancelText}>Hủy</Text>
+              <Text style={styles.cancelText}>{t('common.cancel')}</Text>
             </Pressable>
 
             <Pressable
@@ -200,7 +202,7 @@ export default function FilterBottomSheet({
               onPress={handleApply}
               accessibilityRole="button"
             >
-              <Text style={styles.applyText}>Áp dụng</Text>
+              <Text style={styles.applyText}>{t('filter.apply')}</Text>
             </Pressable>
           </View>
         </View>
@@ -314,13 +316,17 @@ const styles = StyleSheet.create({
 
   dateOptionSelected: {
     borderColor: colors.primary,
-    backgroundColor: colors.secondaryLight,
+    backgroundColor: colors.primaryLight,
   },
 
   dateOptionText: {
     fontSize: 14,
     fontWeight: '600',
     color: colors.text,
+  },
+
+  dateOptionTextSelected: {
+    color: colors.primaryDark,
   },
 
   checkmark: {

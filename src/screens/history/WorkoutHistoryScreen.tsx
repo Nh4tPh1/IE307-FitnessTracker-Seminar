@@ -482,7 +482,7 @@ export default function WorkoutHistoryScreen() {
             style={styles.searchInput}
             value={searchInput}
             onChangeText={setSearchInput}
-            placeholder="Tìm theo môn tập hoặc ngày..."
+            placeholder={t('history.searchPlaceholder')}
             placeholderTextColor={colors.textMuted}
             returnKeyType="search"
             autoCapitalize="none"
@@ -493,7 +493,7 @@ export default function WorkoutHistoryScreen() {
             <TouchableOpacity
               onPress={() => setSearchInput('')}
               accessibilityRole="button"
-              accessibilityLabel="Xóa nội dung tìm kiếm"
+              accessibilityLabel={t('history.clearSearch')}
             >
               <Ionicons
                 name="close-circle"
@@ -528,7 +528,7 @@ export default function WorkoutHistoryScreen() {
             color={colors.primary}
           />
 
-          <Text style={styles.filterButtonText}>Lọc</Text>
+          <Text style={styles.filterButtonText}>{t('history.filterButton')}</Text>
 
           {activeFilterCount > 0 && (
             <View style={styles.filterBadge}>
@@ -592,13 +592,13 @@ export default function WorkoutHistoryScreen() {
 
             <Text style={[typography.h3, { marginTop: spacing.md }]}>
               {hasActiveCriteria
-                ? 'Không tìm thấy buổi tập phù hợp'
+                ? t('history.emptyFilteredTitle')
                 : t('history.emptyTitle')}
             </Text>
 
             <Text style={styles.emptySub}>
               {hasActiveCriteria
-                ? 'Hãy thử thay đổi từ khóa hoặc bộ lọc.'
+                ? t('history.emptyFilteredSubtitle')
                 : t('history.emptySubtitle')}
             </Text>
           </View>
@@ -613,14 +613,14 @@ export default function WorkoutHistoryScreen() {
           <View style={styles.undoInfo}>
             <Text style={styles.undoTitle}>
               {pendingDeletes.length > 1
-                ? `Đã xóa ${pendingDeletes.length} buổi tập`
-                : 'Đã xóa buổi tập'}
+                ? t('history.deletedMultiple', { count: pendingDeletes.length })
+                : t('history.deletedSingle')}
             </Text>
 
             <Text style={styles.undoSubtitle}>
               {remainingSeconds > 0
-                ? `Có thể hoàn tác trong ${remainingSeconds} giây`
-                : 'Đang đồng bộ...'}
+                ? t('history.undoCountdown', { seconds: remainingSeconds })
+                : t('history.syncing')}
             </Text>
           </View>
 
@@ -635,7 +635,7 @@ export default function WorkoutHistoryScreen() {
               void handleUndoWorkout(activePendingDelete.workoutId);
             }}
           >
-            <Text style={styles.undoButtonText}>Hoàn tác</Text>
+            <Text style={styles.undoButtonText}>{t('history.undoAction')}</Text>
           </TouchableOpacity>
         </View>
       )}

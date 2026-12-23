@@ -9,7 +9,7 @@ export const colors = {
   primaryLight: '#DBEAFE',
   primaryDark: '#1E3A8A',
   onPrimary: '#FFFFFF',
-  secondary: '#059669',
+  secondary: '#047857',
   secondaryLight: '#D1FAE5',
   warning: '#D97706',
   warningLight: '#FEF3C7',
@@ -18,7 +18,7 @@ export const colors = {
   dangerLight: '#FEE2E2',
   text: '#0F172A',
   textSecondary: '#475569',
-  textMuted: '#64748B',
+  textMuted: '#526071',
   border: '#E2E8F0',
 } as const;
 

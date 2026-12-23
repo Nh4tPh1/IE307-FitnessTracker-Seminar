@@ -15,8 +15,10 @@ import { startWatchingLocation } from '../gps/LocationService';
 import { UIT_GEOFENCE } from '../../config/geofenceConfig';
 import { GeofenceMonitor } from './geofenceEngine';
 import { calculateDistance } from './geoFenceHelper';
+import { useTranslation } from '../../store/useSettingsStore';
 
 export default function GeofenceDiagnostics({ onClose = null }) {
+  const { t } = useTranslation();
   const [running, setRunning] = useState(false);
   const [stationaryMode, setStationaryMode] = useState(false);
   const [logs, setLogs] = useState([]);
@@ -71,7 +73,12 @@ export default function GeofenceDiagnostics({ onClose = null }) {
 
     if (evaluation.ignored) {
       d.ignoredSamples++;
-      addLog(`BỎ QUA mẫu nhiễu (accuracy = ±${accuracy?.toFixed(1)}m > ${UIT_GEOFENCE.maxAccuracyMeters}m)`);
+      addLog(
+        t('diagnostics.logIgnored', {
+          acc: accuracy?.toFixed(1) ?? 'N/A',
+          max: UIT_GEOFENCE.maxAccuracyMeters,
+        })
+      );
       setCurrentInfo((prev) =>
         prev
           ? {
@@ -130,15 +137,15 @@ export default function GeofenceDiagnostics({ onClose = null }) {
 
       if (evaluation.event === 'ENTER') {
         d.entries.push({ crossingTime, latency });
-        addLog(`ĐI VÀO Geofence (ENTER) - Độ trễ: ${latency.toFixed(0)} ms`);
+        addLog(t('diagnostics.logEntered', { latency: latency.toFixed(0) }));
       } else {
         d.exits.push({ crossingTime, latency });
-        addLog(`ĐI RA Geofence (EXIT) - Độ trễ: ${latency.toFixed(0)} ms`);
+        addLog(t('diagnostics.logExited', { latency: latency.toFixed(0) }));
       }
     } else if (evaluation.event === 'DWELL') {
       const dwellSecs = Math.round(evaluation.dwellDurationMs / 1000);
       d.dwells.push({ time: now, dwellDurationMs: evaluation.dwellDurationMs });
-      addLog(`LƯU TRÚ Geofence (DWELL) - Ở trong vùng ${dwellSecs} giây`);
+      addLog(t('diagnostics.logDwell', { seconds: dwellSecs }));
     }
 
     d.previous = current;
@@ -147,7 +154,7 @@ export default function GeofenceDiagnostics({ onClose = null }) {
     if (stationaryMode) {
       if (!d.anchor) {
         d.anchor = { latitude, longitude };
-        addLog('Đã thiết lập tọa độ gốc kiểm tra GPS Drift.');
+        addLog(t('diagnostics.logDriftAnchor'));
       } else {
         const drift = calculateDistance(
           d.anchor.latitude,
@@ -191,17 +198,17 @@ export default function GeofenceDiagnostics({ onClose = null }) {
     const gpsSubscription = await startWatchingLocation(processLocation, {
       accuracy: Location.Accuracy.High,
       timeInterval: 1000,
-      distanceFilter: 0,
+      distanceInterval: 0,
     });
 
     if (!gpsSubscription) {
-      addLog('Không thể khởi động GPS. Hãy kiểm tra quyền vị trí.');
+      addLog(t('diagnostics.logNoGps'));
       return;
     }
 
     subscription.current = gpsSubscription;
     setRunning(true);
-    addLog('Bắt đầu kiểm thử Geofence (1s/mẫu, lọc ±45m, Hysteresis +15m, DWELL 30s).');
+    addLog(t('diagnostics.logStarted'));
   };
 
   // Dừng kiểm thử và tổng hợp kết quả
@@ -241,7 +248,7 @@ export default function GeofenceDiagnostics({ onClose = null }) {
     };
 
     setReport(result);
-    addLog('Đã dừng kiểm thử và tạo báo cáo.');
+    addLog(t('diagnostics.logStopped'));
   };
 
   // Dọn dẹp GPS khi rời màn hình
@@ -257,22 +264,25 @@ export default function GeofenceDiagnostics({ onClose = null }) {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
       <View style={styles.headerRow}>
-        <Text style={styles.title}>🧪 Geofence Diagnostics</Text>
+        <Text style={styles.title}>{t('diagnostics.title')}</Text>
         {typeof onClose === 'function' && (
           <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
-            <Text style={styles.closeBtnText}>← Quay lại Bản đồ</Text>
+            <Text style={styles.closeBtnText}>{t('diagnostics.backToMap')}</Text>
           </TouchableOpacity>
         )}
       </View>
 
       <View style={styles.configCard}>
         <Text style={styles.configText}>
-          Vùng: {UIT_GEOFENCE.name} ({UIT_GEOFENCE.radius}m)
+          {t('diagnostics.zoneSummary', { name: UIT_GEOFENCE.name, radius: UIT_GEOFENCE.radius })}
         </Text>
         <Text style={styles.configSubText}>
-          Vùng đệm Hysteresis: +{UIT_GEOFENCE.hysteresisMeters}m | Lọc nhiễu: &gt;
-          {UIT_GEOFENCE.maxAccuracyMeters}m | Xác nhận: {UIT_GEOFENCE.confirmSamples} mẫu | DWELL:{' '}
-          {UIT_GEOFENCE.dwellTimeMs / 1000}s
+          {t('diagnostics.configSummary', {
+            hysteresis: UIT_GEOFENCE.hysteresisMeters,
+            maxAcc: UIT_GEOFENCE.maxAccuracyMeters,
+            samples: UIT_GEOFENCE.confirmSamples,
+            dwell: UIT_GEOFENCE.dwellTimeMs / 1000,
+          })}
         </Text>
       </View>
 
@@ -283,7 +293,7 @@ export default function GeofenceDiagnostics({ onClose = null }) {
           disabled={running}
         >
           <Text style={styles.actionBtnText}>
-            {running ? '⏳ Đang kiểm thử...' : '▶ Bắt đầu'}
+            {running ? t('diagnostics.running') : t('diagnostics.start')}
           </Text>
         </TouchableOpacity>
 
@@ -292,7 +302,7 @@ export default function GeofenceDiagnostics({ onClose = null }) {
           onPress={stopTest}
           disabled={!running}
         >
-          <Text style={styles.actionBtnText}>⏹ Dừng kiểm thử</Text>
+          <Text style={styles.actionBtnText}>{t('diagnostics.stop')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -312,54 +322,68 @@ export default function GeofenceDiagnostics({ onClose = null }) {
         disabled={!running}
       >
         <Text style={styles.actionBtnText}>
-          {stationaryMode ? '📍 Tắt kiểm tra GPS Drift' : '📍 Bật kiểm tra GPS Drift'}
+          {stationaryMode ? t('diagnostics.driftOn') : t('diagnostics.driftOff')}
         </Text>
       </TouchableOpacity>
 
       {currentInfo && (
         <View style={styles.section}>
-          <Text style={styles.heading}>GPS hiện tại & Đối chiếu Geolib</Text>
+          <Text style={styles.heading}>{t('diagnostics.currentHeading')}</Text>
           <Text>
-            Trạng thái: {currentInfo.status}
-            {currentInfo.inBufferZone ? ' (Trong vùng đệm Hysteresis)' : ''}
+            {t('diagnostics.status', {
+              status: currentInfo.status,
+              buffer: currentInfo.inBufferZone ? t('diagnostics.bufferZone') : '',
+            })}
           </Text>
-          <Text>Thời gian lưu trú (DWELL): {currentInfo.dwellSeconds} giây</Text>
-          <Text>Khoảng cách (Haversine): {currentInfo.distance?.toFixed(2)} m</Text>
-          <Text>Khoảng cách (geolib): {currentInfo.geolibDistance} m</Text>
-          <Text>Sai lệch Haversine vs geolib: {currentInfo.crossCheckDiff.toFixed(2)} m</Text>
+          <Text>{t('diagnostics.dwellTime', { seconds: currentInfo.dwellSeconds })}</Text>
+          <Text>{t('diagnostics.distHaversine', { distance: currentInfo.distance?.toFixed(2) ?? '0' })}</Text>
+          <Text>{t('diagnostics.distGeolib', { distance: currentInfo.geolibDistance })}</Text>
+          <Text>{t('diagnostics.crossCheckDiff', { diff: currentInfo.crossCheckDiff.toFixed(2) })}</Text>
           <Text>
-            Độ chính xác GPS:{' '}
-            {currentInfo.accuracy != null ? `±${currentInfo.accuracy.toFixed(1)} m` : 'N/A'}
+            {t('diagnostics.gpsAccuracy', {
+              accuracy: currentInfo.accuracy != null ? `±${currentInfo.accuracy.toFixed(1)} m` : 'N/A',
+            })}
           </Text>
           <Text>
-            Tọa độ: {currentInfo.latitude.toFixed(6)}, {currentInfo.longitude.toFixed(6)}
+            {t('diagnostics.coords', {
+              lat: currentInfo.latitude.toFixed(6),
+              lng: currentInfo.longitude.toFixed(6),
+            })}
           </Text>
           <Text>
-            Mẫu nhận / Bỏ qua (nhiễu): {currentInfo.samples} / {currentInfo.ignoredSamples}
+            {t('diagnostics.samplesRatio', {
+              samples: currentInfo.samples,
+              ignored: currentInfo.ignoredSamples,
+            })}
           </Text>
-          <Text>GPS Drift lớn nhất: {currentInfo.maxDrift.toFixed(2)} m</Text>
+          <Text>{t('diagnostics.maxDrift', { drift: currentInfo.maxDrift.toFixed(2) })}</Text>
         </View>
       )}
 
       {report && (
         <View style={styles.section}>
-          <Text style={styles.heading}>Báo cáo kiểm thử tổng hợp</Text>
-          <Text>Tổng số mẫu GPS: {report.samples} (Đã lọc nhiễu: {report.ignoredSamples})</Text>
-          <Text>Số lần đi vào (ENTER): {report.entries}</Text>
-          <Text>Số lần lưu trú (DWELL): {report.dwells}</Text>
-          <Text>Số lần đi ra (EXIT): {report.exits}</Text>
-          <Text>Số lần đổi trạng thái: {report.stateChanges}</Text>
-          <Text>Độ trễ phát hiện trung bình: {report.averageLatency.toFixed(2)} ms</Text>
-          <Text>Độ chính xác GPS trung bình: {report.averageAccuracy.toFixed(2)} m</Text>
-          <Text>Sai lệch tối đa Haversine vs geolib: {report.maxCrossCheckDiff.toFixed(2)} m</Text>
-          <Text>GPS Drift lớn nhất: {report.maxDrift.toFixed(2)} m</Text>
+          <Text style={styles.heading}>{t('diagnostics.reportHeading')}</Text>
+          <Text>
+            {t('diagnostics.totalSamples', {
+              samples: report.samples,
+              ignored: report.ignoredSamples,
+            })}
+          </Text>
+          <Text>{t('diagnostics.entries', { count: report.entries })}</Text>
+          <Text>{t('diagnostics.dwells', { count: report.dwells })}</Text>
+          <Text>{t('diagnostics.exits', { count: report.exits })}</Text>
+          <Text>{t('diagnostics.stateChanges', { count: report.stateChanges })}</Text>
+          <Text>{t('diagnostics.avgLatency', { ms: report.averageLatency.toFixed(2) })}</Text>
+          <Text>{t('diagnostics.avgAccuracy', { m: report.averageAccuracy.toFixed(2) })}</Text>
+          <Text>{t('diagnostics.maxDiff', { m: report.maxCrossCheckDiff.toFixed(2) })}</Text>
+          <Text>{t('diagnostics.maxDrift', { drift: report.maxDrift.toFixed(2) })}</Text>
         </View>
       )}
 
       <View style={styles.section}>
-        <Text style={styles.heading}>Nhật ký sự kiện</Text>
+        <Text style={styles.heading}>{t('diagnostics.eventLog')}</Text>
         {logs.length === 0 ? (
-          <Text style={styles.emptyLog}>Chưa có sự kiện nào. Nhấn &ldquo;Bắt đầu&rdquo; để kiểm thử.</Text>
+          <Text style={styles.emptyLog}>{t('diagnostics.emptyLog')}</Text>
         ) : (
           logs.map((log, index) => (
             <Text key={index} style={styles.log}>

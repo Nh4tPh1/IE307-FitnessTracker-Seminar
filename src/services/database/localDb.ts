@@ -105,6 +105,11 @@ const SCHEMA_SQL = `
     timestamp INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_geofence_events_user_time ON geofence_events(user_id, timestamp DESC);
+  CREATE TABLE IF NOT EXISTS pending_geofence_deletes (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    PRIMARY KEY (user_id, id)
+  );
 `;
 
 interface RawWorkoutRow {
@@ -584,6 +589,11 @@ export function createLocalRepository(getExecutor: () => Promise<SqlExecutor>) {
       geofence.notifyOnExit ? 1 : 0,
       geofence.synced
     );
+    await db.runAsync(
+      'DELETE FROM pending_geofence_deletes WHERE user_id = ? AND id = ?',
+      geofence.userId,
+      geofence.id
+    );
   }
 
   async function toggleGeofenceEnabled(
@@ -600,9 +610,46 @@ export function createLocalRepository(getExecutor: () => Promise<SqlExecutor>) {
     );
   }
 
-  async function deleteGeofence(userId: string, geofenceId: string): Promise<void> {
+  async function deleteGeofence(
+    userId: string,
+    geofenceId: string,
+    options?: { recordPending?: boolean }
+  ): Promise<void> {
     const db = await getExecutor();
     await db.runAsync('DELETE FROM geofences WHERE user_id = ? AND id = ?', userId, geofenceId);
+    if (options?.recordPending === false) {
+      await db.runAsync(
+        'DELETE FROM pending_geofence_deletes WHERE user_id = ? AND id = ?',
+        userId,
+        geofenceId
+      );
+    } else {
+      await db.runAsync(
+        'INSERT OR REPLACE INTO pending_geofence_deletes (id, user_id) VALUES (?, ?)',
+        geofenceId,
+        userId
+      );
+    }
+  }
+
+  async function getPendingGeofenceDeletes(userId: string): Promise<string[]> {
+    const db = await getExecutor();
+    const rows = await db.getAllAsync<{ id: string }>(
+      'SELECT id FROM pending_geofence_deletes WHERE user_id = ?',
+      userId
+    );
+    return rows.map((r) => r.id);
+  }
+
+  async function clearPendingGeofenceDeletes(userId: string, ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const db = await getExecutor();
+    const placeholders = ids.map(() => '?').join(',');
+    await db.runAsync(
+      `DELETE FROM pending_geofence_deletes WHERE user_id = ? AND id IN (${placeholders})`,
+      userId,
+      ...ids
+    );
   }
 
   async function getUnsyncedGeofences(userId: string): Promise<GeofenceRecord[]> {
@@ -630,8 +677,10 @@ export function createLocalRepository(getExecutor: () => Promise<SqlExecutor>) {
     remoteGeofences: GeofenceRecord[]
   ): Promise<void> {
     const db = await getExecutor();
+    const pendingDeletes = new Set(await getPendingGeofenceDeletes(userId));
     for (const gf of remoteGeofences) {
       if (gf.userId !== userId) continue;
+      if (pendingDeletes.has(gf.id)) continue;
       const localExisting = await db.getFirstAsync<{ synced: number }>(
         'SELECT synced FROM geofences WHERE id = ? AND user_id = ?',
         gf.id,
@@ -641,6 +690,23 @@ export function createLocalRepository(getExecutor: () => Promise<SqlExecutor>) {
 
       await upsertGeofence({ ...gf, synced: 1 });
     }
+  }
+
+  async function pruneDeletedCloudGeofences(
+    userId: string,
+    remoteIds: string[]
+  ): Promise<void> {
+    const db = await getExecutor();
+    if (remoteIds.length === 0) {
+      await db.runAsync('DELETE FROM geofences WHERE user_id = ? AND synced = 1', userId);
+      return;
+    }
+    const placeholders = remoteIds.map(() => '?').join(',');
+    await db.runAsync(
+      `DELETE FROM geofences WHERE user_id = ? AND synced = 1 AND id NOT IN (${placeholders})`,
+      userId,
+      ...remoteIds
+    );
   }
 
   async function insertGeofenceEvent(event: GeofenceEventRecord): Promise<void> {
@@ -736,9 +802,12 @@ export function createLocalRepository(getExecutor: () => Promise<SqlExecutor>) {
     upsertGeofence,
     toggleGeofenceEnabled,
     deleteGeofence,
+    getPendingGeofenceDeletes,
+    clearPendingGeofenceDeletes,
     getUnsyncedGeofences,
     markGeofencesSynced,
     upsertCloudGeofences,
+    pruneDeletedCloudGeofences,
     insertGeofenceEvent,
     getRecentGeofenceEvents,
     getDashboardSummary,
@@ -780,9 +849,12 @@ export const getGeofencesForUser = defaultRepo.getGeofencesForUser;
 export const upsertGeofence = defaultRepo.upsertGeofence;
 export const toggleGeofenceEnabled = defaultRepo.toggleGeofenceEnabled;
 export const deleteGeofence = defaultRepo.deleteGeofence;
+export const getPendingGeofenceDeletes = defaultRepo.getPendingGeofenceDeletes;
+export const clearPendingGeofenceDeletes = defaultRepo.clearPendingGeofenceDeletes;
 export const getUnsyncedGeofences = defaultRepo.getUnsyncedGeofences;
 export const markGeofencesSynced = defaultRepo.markGeofencesSynced;
 export const upsertCloudGeofences = defaultRepo.upsertCloudGeofences;
+export const pruneDeletedCloudGeofences = defaultRepo.pruneDeletedCloudGeofences;
 export const insertGeofenceEvent = defaultRepo.insertGeofenceEvent;
 export const getRecentGeofenceEvents = defaultRepo.getRecentGeofenceEvents;
 export const getDashboardSummary = defaultRepo.getDashboardSummary;

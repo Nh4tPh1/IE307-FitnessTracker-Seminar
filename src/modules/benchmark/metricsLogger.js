@@ -123,7 +123,7 @@ class MetricsLogger {
     if (showAlert) {
       Alert.alert(
         isLiveSnapshot ? '📊 Snapshot Benchmark (Đang ghi lũy kế)' : '📊 Báo cáo Benchmark GPS',
-        `Thực hiện: Nhóm IE307 (TV4: Trần Trí Thiện - 24521670)\n` +
+        `Thực hiện: Nhóm 11 - IE307.R11 (Fitness Tracker)\n` +
           `Chế độ: ${this.modeName}\n` +
           `Thời gian đo: ${elapsedMinutes} phút\n\n` +
           `🔹 Số lần gọi GPS (raw): ${totalCalls} lần (${callsPer100} ×100 lần)\n` +

@@ -19,6 +19,8 @@ import {
   ensureNotificationPermission,
   sendLocalNotification,
 } from './notificationHelper';
+import { translate } from '../../locales/i18n';
+import { useSettingsStore } from '../../store/useSettingsStore';
 
 // =====================================================
 // CONSTANTS
@@ -179,14 +181,14 @@ export async function dispatchGeofenceNotification(
     return;
   }
 
+  const lang = useSettingsStore.getState().language;
   let title;
   let body;
 
   switch (evaluation.event) {
     case 'ENTER':
-      title = '📍 Đã vào vùng địa lý';
-      body =
-        'Bạn vừa đi vào một vùng địa lý đã thiết lập.';
+      title = translate(lang, 'notifications.geofenceEnterTitle');
+      body = translate(lang, 'notifications.geofenceEnterBody');
       break;
 
     case 'DWELL': {
@@ -194,15 +196,14 @@ export async function dispatchGeofenceNotification(
         (evaluation.dwellDurationMs ?? 0) / 1000
       );
 
-      title = '⏱️ Đang ở trong vùng địa lý';
-      body = `Bạn đã ở trong vùng liên tục ${seconds} giây.`;
+      title = translate(lang, 'notifications.geofenceDwellTitle');
+      body = translate(lang, 'notifications.geofenceDwellBody', { seconds });
       break;
     }
 
     case 'EXIT':
-      title = '👋 Đã rời vùng địa lý';
-      body =
-        'Bạn vừa rời khỏi một vùng địa lý đã thiết lập.';
+      title = translate(lang, 'notifications.geofenceExitTitle');
+      body = translate(lang, 'notifications.geofenceExitBody');
       break;
 
     default:
@@ -376,11 +377,9 @@ TaskManager.defineTask(
     }
 
     /**
-     * Tạm giữ cơ chế tránh xử lý trùng với MapScreen
-     * đang sử dụng GeofenceMonitor cũ.
-     *
-     * Khi MapScreen được tích hợp MultiGeofenceManager,
-     * có thể bỏ điều kiện này và dùng chung Manager.
+     * MapScreen dùng chung multiGeofenceManager khi Foreground đang mở (AppState === 'active')
+     * để đánh giá mẫu GPS trực tiếp. Background location task bỏ qua khi active để tránh
+     * hai watcher đánh giá cùng lúc gây đếm trùng confirmSamples.
      */
     if (AppState.currentState === 'active') {
       return;
@@ -614,10 +613,15 @@ export async function startBackgroundTask(
       ...(Platform.OS === 'android'
         ? {
             foregroundService: {
-              notificationTitle: 'Fitness Tracker',
-              notificationBody:
-                'Ứng dụng đang theo dõi vị trí và các vùng địa lý đã bật.',
-              notificationColor: '#0066CC',
+              notificationTitle: translate(
+                useSettingsStore.getState().language,
+                'notifications.foregroundTitle'
+              ),
+              notificationBody: translate(
+                useSettingsStore.getState().language,
+                'notifications.foregroundBody'
+              ),
+              notificationColor: '#1D4ED8',
             },
           }
         : {}),
@@ -676,10 +680,15 @@ export async function syncBackgroundLocationConfig(
         ...(Platform.OS === 'android'
           ? {
               foregroundService: {
-                notificationTitle: 'Fitness Tracker',
-                notificationBody:
-                  'Ứng dụng đang theo dõi vị trí và các vùng địa lý đã bật.',
-                notificationColor: '#0066CC',
+                notificationTitle: translate(
+                  useSettingsStore.getState().language,
+                  'notifications.foregroundTitle'
+                ),
+                notificationBody: translate(
+                  useSettingsStore.getState().language,
+                  'notifications.foregroundBody'
+                ),
+                notificationColor: '#1D4ED8',
               },
             }
           : {}),

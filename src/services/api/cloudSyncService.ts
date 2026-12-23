@@ -75,6 +75,9 @@ export interface SyncRepository {
   getUnsyncedGeofences: (userId: string) => Promise<GeofenceRecord[]>;
   markGeofencesSynced: (userId: string, ids: string[]) => Promise<void>;
   upsertCloudGeofences: (userId: string, records: GeofenceRecord[]) => Promise<void>;
+  getPendingGeofenceDeletes?: (userId: string) => Promise<string[]>;
+  clearPendingGeofenceDeletes?: (userId: string, ids: string[]) => Promise<void>;
+  pruneDeletedCloudGeofences?: (userId: string, remoteIds: string[]) => Promise<void>;
 }
 
 const syncRaceGuard = new RequestRaceGuard();
@@ -166,6 +169,7 @@ export function invalidateUserFitnessQueries(userId: string): void {
   void queryClient.invalidateQueries({ queryKey: ['workouts', userId] });
   void queryClient.invalidateQueries({ queryKey: ['dashboard', userId] });
   void queryClient.invalidateQueries({ queryKey: ['geofences', userId] });
+  void queryClient.invalidateQueries({ queryKey: ['analytics', userId] });
 }
 
 export function abortPendingCloudSync(): void {
@@ -247,12 +251,28 @@ export async function syncUserData(
       pushedGeofences = unsyncedGeofences.length;
     }
 
-    // 3. Pull active workouts from cloud
+    // 2b. Push pending local geofence deletions to cloud so deleted zones do not reappear
+    const pendingGfDeletes = repo.getPendingGeofenceDeletes
+      ? await repo.getPendingGeofenceDeletes(userId)
+      : [];
+    if (pendingGfDeletes.length > 0) {
+      const { error: delGfErr } = await supabase
+        .from('geofences')
+        .delete()
+        .eq('user_id', userId)
+        .in('id', pendingGfDeletes);
+      if (delGfErr) throw new Error(delGfErr.message);
+      if (!syncRaceGuard.isCurrent(generation)) {
+        return { ...emptySummary, status: 'stale_aborted' };
+      }
+      await repo.clearPendingGeofenceDeletes?.(userId, pendingGfDeletes);
+    }
+
+    // 3. Pull workouts from cloud (including soft-deleted rows so other offline devices hide them)
     const { data: remoteWorkoutRows, error: pullWorkoutErr } = await supabase
       .from('workouts')
       .select('*')
       .eq('user_id', userId)
-      .is('deleted_at', null)
       .order('start_time', { ascending: false })
       .limit(100);
     if (pullWorkoutErr) throw new Error(pullWorkoutErr.message);
@@ -266,7 +286,7 @@ export async function syncUserData(
     );
     await repo.upsertCloudWorkouts(userId, remoteWorkouts);
 
-    // 4. Pull geofences from cloud
+    // 4. Pull geofences from cloud and prune stale synced=1 rows removed on other devices
     const { data: remoteGeofenceRows, error: pullGfErr } = await supabase
       .from('geofences')
       .select('*')
@@ -281,6 +301,10 @@ export async function syncUserData(
       fromSupabaseGeofenceRow
     );
     await repo.upsertCloudGeofences(userId, remoteGeofences);
+    await repo.pruneDeletedCloudGeofences?.(
+      userId,
+      remoteGeofences.map((g) => g.id)
+    );
 
     addAppBreadcrumb(
       'sync',
@@ -312,7 +336,11 @@ export type RealtimeRepository = Pick<
   SyncRepository,
   'upsertCloudWorkouts' | 'upsertCloudGeofences'
 > & {
-  deleteGeofence: (userId: string, geofenceId: string) => Promise<void>;
+  deleteGeofence: (
+    userId: string,
+    geofenceId: string,
+    options?: { recordPending?: boolean }
+  ) => Promise<void>;
 };
 
 /**
@@ -332,7 +360,7 @@ export async function applyRealtimeChange(
     // Workouts are soft-deleted (deleted_at arrives as an UPDATE), so hard deletes are ignored.
     const id = payload.old?.id;
     if (table !== 'geofences' || typeof id !== 'string') return false;
-    await repo.deleteGeofence(userId, id);
+    await repo.deleteGeofence(userId, id, { recordPending: false });
     return true;
   }
 

@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Switch,
@@ -12,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -26,6 +26,12 @@ import type { LatLngPoint } from '../../components/mapGeoJson';
 import { UIT_GEOFENCE } from '../../config/geofenceConfig';
 
 import { restoreSession } from '../../services/api/authService';
+import {
+  invalidateUserFitnessQueries,
+  syncUserData,
+} from '../../services/api/cloudSyncService';
+import { useTranslation } from '../../store/useSettingsStore';
+import { colors, radius, spacing } from '../../theme/tokens';
 
 import {
   getGeofencesForUser,
@@ -55,13 +61,13 @@ const geofenceSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(1, 'Vui lòng nhập tên Geofence.')
-    .max(60, 'Tên Geofence tối đa 60 ký tự.'),
+    .min(1, 'geofences.nameRequired')
+    .max(60, 'geofences.nameMax'),
 
   radius: z
     .number()
-    .min(50, 'Bán kính tối thiểu là 50m.')
-    .max(500, 'Bán kính tối đa là 500m.'),
+    .min(50, 'geofences.radiusMin')
+    .max(500, 'geofences.radiusMax'),
 
   enabled: z.boolean(),
   notifyOnEnter: z.boolean(),
@@ -197,8 +203,8 @@ export default function GeofenceManagerScreen() {
       overlays.push({
         id: 'geofence-draft',
         name: editingId
-          ? 'Vùng đang chỉnh sửa'
-          : 'Vùng mới',
+          ? 'Draft'
+          : 'New',
         latitude: selectedCoordinate.latitude,
         longitude: selectedCoordinate.longitude,
         radius: previewRadius,
@@ -258,16 +264,18 @@ export default function GeofenceManagerScreen() {
       .slice(2, 8)}`;
   }
 
+  const { t } = useTranslation();
+
   const onSubmit = handleSubmit(async (values) => {
     if (!userId) {
-      Alert.alert('Lỗi', 'Không tìm thấy người dùng.');
+      Alert.alert(t('common.errorTitle'), t('geofences.errorNoUser'));
       return;
     }
 
     if (!selectedCoordinate) {
       Alert.alert(
-        'Chưa chọn vị trí',
-        'Hãy chạm giữ trên bản đồ để chọn tâm Geofence.'
+        t('geofences.errorNoLocationTitle'),
+        t('geofences.errorNoLocationBody')
       );
       return;
     }
@@ -308,23 +316,24 @@ export default function GeofenceManagerScreen() {
       await upsertGeofence(record);
 
       await refreshGeofences();
+      void syncUserData(userId).then(() => invalidateUserFitnessQueries(userId));
 
       reset(DEFAULT_FORM_VALUES);
       setSelectedCoordinate(null);
       setEditingId(null);
 
       Alert.alert(
-        'Thành công',
+        t('geofences.saveSuccessTitle'),
         existing
-          ? 'Geofence đã được cập nhật.'
-          : 'Geofence mới đã được tạo.'
+          ? t('geofences.updatedBody')
+          : t('geofences.createdBody')
       );
     } catch (error) {
       Alert.alert(
-        'Không thể lưu Geofence',
+        t('geofences.saveErrorTitle'),
         error instanceof Error
           ? error.message
-          : 'Đã xảy ra lỗi.'
+          : t('common.errorTitle')
       );
     } finally {
       setSaving(false);
@@ -376,12 +385,13 @@ export default function GeofenceManagerScreen() {
       );
 
       await refreshGeofences();
+      void syncUserData(userId).then(() => invalidateUserFitnessQueries(userId));
     } catch (error) {
       Alert.alert(
-        'Không thể thay đổi trạng thái',
+        t('geofences.toggleErrorTitle'),
         error instanceof Error
           ? error.message
-          : 'Đã xảy ra lỗi.'
+          : t('common.errorTitle')
       );
     }
   }
@@ -403,12 +413,15 @@ export default function GeofenceManagerScreen() {
       });
 
       await refreshGeofences();
+      if (userId) {
+        void syncUserData(userId).then(() => invalidateUserFitnessQueries(userId));
+      }
     } catch (error) {
       Alert.alert(
-        'Không thể cập nhật thông báo',
+        t('geofences.notifyErrorTitle'),
         error instanceof Error
           ? error.message
-          : 'Đã xảy ra lỗi.'
+          : t('common.errorTitle')
       );
     }
   }
@@ -419,15 +432,15 @@ export default function GeofenceManagerScreen() {
 
   function handleDelete(geofence: GeofenceRecord) {
     Alert.alert(
-      'Xóa Geofence',
-      `Bạn có chắc chắn muốn xóa "${geofence.name}" không?`,
+      t('geofences.deleteConfirmTitle'),
+      t('geofences.deleteConfirmBody', { name: geofence.name }),
       [
         {
-          text: 'Hủy',
+          text: t('common.cancel'),
           style: 'cancel',
         },
         {
-          text: 'Xóa',
+          text: t('geofences.deleteAction'),
           style: 'destructive',
           onPress: async () => {
             if (!userId) return;
@@ -443,13 +456,14 @@ export default function GeofenceManagerScreen() {
               }
 
               await refreshGeofences();
+              void syncUserData(userId).then(() => invalidateUserFitnessQueries(userId));
 
             } catch (error) {
               Alert.alert(
-                'Không thể xóa Geofence',
+                t('geofences.deleteErrorTitle'),
                 error instanceof Error
                   ? error.message
-                  : 'Đã xảy ra lỗi.'
+                  : t('common.errorTitle')
               );
             }
           },
@@ -465,23 +479,23 @@ export default function GeofenceManagerScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#0066CC" />
+        <ActivityIndicator size="large" color={colors.primary} />
         <Text style={styles.loadingText}>
-          Đang tải danh sách Geofence...
+          {t('geofences.loading')}
         </Text>
       </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>
-          Quản lý Geofence
+          {t('geofences.title')}
         </Text>
 
         <Text style={styles.headerSubtitle}>
-          Tạo và quản lý các vùng địa lý của bạn
+          {t('geofences.subtitle')}
         </Text>
       </View>
 
@@ -489,10 +503,17 @@ export default function GeofenceManagerScreen() {
 
       <View style={styles.mapContainer}>
         <FitnessMapView
-          initialCenter={{
-            latitude: UIT_GEOFENCE.latitude,
-            longitude: UIT_GEOFENCE.longitude,
-          }}
+          initialCenter={
+            geofences[0]
+              ? {
+                  latitude: geofences[0].latitude,
+                  longitude: geofences[0].longitude,
+                }
+              : {
+                  latitude: UIT_GEOFENCE.latitude,
+                  longitude: UIT_GEOFENCE.longitude,
+                }
+          }
           geofences={mapGeofences}
           showsUserLocation={true}
           onMapLongPress={(coordinate) => {
@@ -502,7 +523,7 @@ export default function GeofenceManagerScreen() {
 
         <View style={styles.mapHint}>
           <Text style={styles.mapHintText}>
-            Nhấn giữ trên bản đồ để chọn tâm Geofence
+            {t('geofences.mapHint')}
           </Text>
         </View>
       </View>
@@ -516,7 +537,7 @@ export default function GeofenceManagerScreen() {
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
-            Vị trí Geofence
+            {t('geofences.selectedLocation')}
           </Text>
 
           {selectedCoordinate ? (
@@ -527,7 +548,7 @@ export default function GeofenceManagerScreen() {
             </Text>
           ) : (
             <Text style={styles.hintText}>
-              Chưa chọn vị trí. Hãy chạm giữ trên bản đồ.
+              {t('geofences.noLocation')}
             </Text>
           )}
         </View>
@@ -537,14 +558,14 @@ export default function GeofenceManagerScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
             {editingId
-              ? 'Chỉnh sửa Geofence'
-              : 'Tạo Geofence mới'}
+              ? t('geofences.editTitle')
+              : t('geofences.createTitle')}
           </Text>
 
           {/* Name */}
 
           <Text style={styles.label}>
-            Tên Geofence
+            {t('geofences.nameLabel')}
           </Text>
 
           <Controller
@@ -553,7 +574,8 @@ export default function GeofenceManagerScreen() {
             render={({ field }) => (
               <TextInput
                 style={styles.input}
-                placeholder="Ví dụ: Nhà riêng, Trường học..."
+                placeholder={t('geofences.namePlaceholder')}
+                placeholderTextColor={colors.textMuted}
                 value={field.value}
                 onChangeText={field.onChange}
                 onBlur={field.onBlur}
@@ -564,14 +586,14 @@ export default function GeofenceManagerScreen() {
 
           {errors.name ? (
             <Text style={styles.errorText}>
-              {errors.name.message}
+              {t(errors.name.message ?? 'geofences.nameRequired')}
             </Text>
           ) : null}
 
           {/* Radius */}
 
           <Text style={styles.label}>
-            Bán kính (50–500 mét)
+            {t('geofences.radiusLabel')}
           </Text>
 
           <Controller
@@ -596,12 +618,14 @@ export default function GeofenceManagerScreen() {
 
           {errors.radius ? (
             <Text style={styles.errorText}>
-              {errors.radius.message}
+              {t(errors.radius.message ?? 'geofences.radiusMin')}
             </Text>
           ) : null}
 
           <Text style={styles.hintText}>
-            Bán kính hiện tại: {Number.isFinite(selectedRadius) ? selectedRadius : 150}m
+            {t('geofences.currentRadius', {
+              radius: Number.isFinite(selectedRadius) ? selectedRadius : 150,
+            })}
           </Text>
 
           {/* Enabled */}
@@ -611,8 +635,8 @@ export default function GeofenceManagerScreen() {
             name="enabled"
             render={({ field }) => (
               <SettingSwitch
-                label="Bật theo dõi Geofence"
-                description="Cho phép hệ thống kiểm tra vùng này."
+                label={t('geofences.enableLabel')}
+                description={t('geofences.enableDesc')}
                 value={field.value}
                 onValueChange={field.onChange}
               />
@@ -626,8 +650,8 @@ export default function GeofenceManagerScreen() {
             name="notifyOnEnter"
             render={({ field }) => (
               <SettingSwitch
-                label="Thông báo khi đi vào"
-                description="Gửi thông báo khi người dùng vào vùng."
+                label={t('geofences.enterLabel')}
+                description={t('geofences.enterDesc')}
                 value={field.value}
                 onValueChange={field.onChange}
               />
@@ -641,8 +665,8 @@ export default function GeofenceManagerScreen() {
             name="notifyOnExit"
             render={({ field }) => (
               <SettingSwitch
-                label="Thông báo khi đi ra"
-                description="Gửi thông báo khi người dùng rời vùng."
+                label={t('geofences.exitLabel')}
+                description={t('geofences.exitDesc')}
                 value={field.value}
                 onValueChange={field.onChange}
               />
@@ -659,12 +683,12 @@ export default function GeofenceManagerScreen() {
             onPress={() => onSubmit()}
           >
             {saving ? (
-              <ActivityIndicator color="#FFFFFF" />
+              <ActivityIndicator color={colors.onPrimary} />
             ) : (
               <Text style={styles.primaryButtonText}>
                 {editingId
-                  ? 'Cập nhật Geofence'
-                  : 'Lưu Geofence'}
+                  ? t('geofences.updateButton')
+                  : t('geofences.saveButton')}
               </Text>
             )}
           </TouchableOpacity>
@@ -675,7 +699,7 @@ export default function GeofenceManagerScreen() {
               onPress={cancelEditing}
             >
               <Text style={styles.cancelButtonText}>
-                Hủy chỉnh sửa
+                {t('geofences.cancelEdit')}
               </Text>
             </TouchableOpacity>
           ) : null}
@@ -685,12 +709,12 @@ export default function GeofenceManagerScreen() {
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
-            Danh sách Geofence ({geofences.length})
+            {t('geofences.listTitle', { count: geofences.length })}
           </Text>
 
           {geofences.length === 0 ? (
             <Text style={styles.hintText}>
-              Chưa có Geofence nào. Hãy tạo vùng đầu tiên của bạn.
+              {t('geofences.emptyList')}
             </Text>
           ) : (
             geofences.map((item) => (
@@ -702,7 +726,7 @@ export default function GeofenceManagerScreen() {
                     </Text>
 
                     <Text style={styles.geofenceDetails}>
-                      Bán kính: {item.radius}m
+                      {t('geofences.radiusValue', { radius: item.radius })}
                     </Text>
                   </View>
 
@@ -712,17 +736,17 @@ export default function GeofenceManagerScreen() {
                       handleToggleEnabled(item, value)
                     }
                     trackColor={{
-                      false: '#CBD5E1',
-                      true: '#93C5FD',
+                      false: colors.border,
+                      true: colors.primaryLight,
                     }}
                     thumbColor={
-                      item.enabled ? '#0066CC' : '#F4F4F5'
+                      item.enabled ? colors.primary : colors.surfaceMuted
                     }
                   />
                 </View>
 
                 <SettingSwitch
-                  label="Thông báo khi đi vào"
+                  label={t('geofences.enterLabel')}
                   value={item.notifyOnEnter}
                   onValueChange={(value) =>
                     handleToggleNotification(
@@ -734,7 +758,7 @@ export default function GeofenceManagerScreen() {
                 />
 
                 <SettingSwitch
-                  label="Thông báo khi đi ra"
+                  label={t('geofences.exitLabel')}
                   value={item.notifyOnExit}
                   onValueChange={(value) =>
                     handleToggleNotification(
@@ -751,7 +775,7 @@ export default function GeofenceManagerScreen() {
                     onPress={() => handleEdit(item)}
                   >
                     <Text style={styles.editButtonText}>
-                      Chỉnh sửa
+                      {t('geofences.editAction')}
                     </Text>
                   </TouchableOpacity>
 
@@ -760,7 +784,7 @@ export default function GeofenceManagerScreen() {
                     onPress={() => handleDelete(item)}
                   >
                     <Text style={styles.deleteButtonText}>
-                      Xóa
+                      {t('geofences.deleteAction')}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -806,10 +830,10 @@ function SettingSwitch({
         value={value}
         onValueChange={onValueChange}
         trackColor={{
-          false: '#CBD5E1',
-          true: '#93C5FD',
+          false: colors.border,
+          true: colors.primaryLight,
         }}
-        thumbColor={value ? '#0066CC' : '#F4F4F5'}
+        thumbColor={value ? colors.primary : colors.surfaceMuted}
       />
     </View>
   );
@@ -822,37 +846,39 @@ function SettingSwitch({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F7FA',
+    backgroundColor: colors.background,
   },
 
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F5F7FA',
+    backgroundColor: colors.background,
   },
 
   loadingText: {
-    marginTop: 12,
-    color: '#64748B',
+    marginTop: spacing.md,
+    color: colors.textSecondary,
   },
 
   header: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: '#FFFFFF',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
   },
 
   headerTitle: {
     fontSize: 22,
     fontWeight: '800',
-    color: '#172B4D',
+    color: colors.text,
   },
 
   headerSubtitle: {
-    marginTop: 4,
+    marginTop: spacing.xs,
     fontSize: 13,
-    color: '#64748B',
+    color: colors.textSecondary,
   },
 
   mapContainer: {
@@ -862,16 +888,16 @@ const styles = StyleSheet.create({
 
   mapHint: {
     position: 'absolute',
-    bottom: 12,
+    bottom: spacing.md,
     alignSelf: 'center',
     backgroundColor: 'rgba(15, 23, 42, 0.85)',
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.full,
   },
 
   mapHintText: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontSize: 12,
     fontWeight: '600',
   },
@@ -886,28 +912,30 @@ const styles = StyleSheet.create({
   },
 
   section: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
     padding: 15,
     marginBottom: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
 
   sectionTitle: {
     fontSize: 17,
     fontWeight: '800',
-    color: '#172B4D',
+    color: colors.text,
     marginBottom: 14,
   },
 
   coordinateText: {
     fontSize: 13,
     lineHeight: 21,
-    color: '#0066CC',
+    color: colors.primary,
     fontWeight: '600',
   },
 
   hintText: {
-    color: '#64748B',
+    color: colors.textMuted,
     fontSize: 13,
     lineHeight: 20,
   },
@@ -915,24 +943,24 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#334155',
+    color: colors.text,
     marginBottom: 7,
     marginTop: 10,
   },
 
   input: {
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
     paddingVertical: 11,
     fontSize: 15,
-    color: '#172B4D',
-    backgroundColor: '#FFFFFF',
+    color: colors.text,
+    backgroundColor: colors.surface,
   },
 
   errorText: {
-    color: '#DC2626',
+    color: colors.danger,
     fontSize: 12,
     marginTop: 5,
   },
@@ -943,7 +971,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 9,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderBottomColor: colors.surfaceMuted,
   },
 
   settingTextContainer: {
@@ -954,18 +982,18 @@ const styles = StyleSheet.create({
   settingLabel: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#334155',
+    color: colors.text,
   },
 
   settingDescription: {
     fontSize: 12,
-    color: '#94A3B8',
+    color: colors.textMuted,
     marginTop: 3,
   },
 
   primaryButton: {
-    backgroundColor: '#0066CC',
-    borderRadius: 11,
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
     paddingVertical: 14,
     alignItems: 'center',
     justifyContent: 'center',
@@ -977,27 +1005,27 @@ const styles = StyleSheet.create({
   },
 
   primaryButtonText: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontSize: 15,
     fontWeight: '800',
   },
 
   cancelButton: {
-    paddingVertical: 12,
+    paddingVertical: spacing.md,
     alignItems: 'center',
   },
 
   cancelButtonText: {
-    color: '#64748B',
+    color: colors.textSecondary,
     fontWeight: '600',
   },
 
   geofenceCard: {
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 12,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.md,
   },
 
   cardHeader: {
@@ -1014,43 +1042,43 @@ const styles = StyleSheet.create({
   geofenceName: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#172B4D',
+    color: colors.text,
   },
 
   geofenceDetails: {
     fontSize: 12,
-    color: '#64748B',
-    marginTop: 4,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
   },
 
   cardActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    marginTop: 12,
+    marginTop: spacing.md,
     gap: 10,
   },
 
   editButton: {
-    backgroundColor: '#E0F2FE',
+    backgroundColor: colors.primaryLight,
     paddingHorizontal: 15,
     paddingVertical: 9,
-    borderRadius: 8,
+    borderRadius: radius.sm,
   },
 
   editButtonText: {
-    color: '#0369A1',
+    color: colors.primaryDark,
     fontWeight: '700',
   },
 
   deleteButton: {
-    backgroundColor: '#FEE2E2',
+    backgroundColor: colors.dangerLight,
     paddingHorizontal: 15,
     paddingVertical: 9,
-    borderRadius: 8,
+    borderRadius: radius.sm,
   },
 
   deleteButtonText: {
-    color: '#DC2626',
+    color: colors.danger,
     fontWeight: '700',
   },
 });

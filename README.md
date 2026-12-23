@@ -13,13 +13,13 @@
 
 | Lớp kiến trúc | Công nghệ / Thư viện sử dụng | Vai trò chính |
 | :--- | :--- | :--- |
-| **Platform & Language** | Expo SDK `58` · React Native `0.88.1` · React `19.3.0` · Incremental TypeScript | Giữ lõi Seminar `.js` ổn định (`allowJs: true`), viết module/UI/test mới bằng `.ts/.tsx`. |
-| **Navigation** | `@react-navigation/native` v7 (`native-stack`, `bottom-tabs`) · `expo-linking` | `RootNavigator` $\to$ `AuthStack` / `MainTabNavigator` (4 Tab responsive bottom/sidebar, `backBehavior="history"`, Deep Link `fitnesstracker://`). |
+| **Platform & Language** | Expo SDK `58` · React Native `0.88.2` · React `19.3.0` · Incremental TypeScript | Giữ lõi Seminar `.js` ổn định (`allowJs: true`), viết module/UI/test mới bằng `.ts/.tsx`. |
+| **Navigation** | `@react-navigation/native` v7 (`native-stack`, `bottom-tabs`) · `expo-linking` | `RootNavigator` $\to$ `AuthStack` / `MainTabNavigator` (5 Tab responsive bottom/sidebar, `backBehavior="history"`, Deep Link `fitnesstracker://`). |
 | **State & Networking** | `zustand` · `@tanstack/react-query` · `fetchClient.ts` (`AbortController`, `RequestRaceGuard`) | Tách bạch Client State (Auth FSM, Tracking, i18n) và Server State (`AppState` focus refetch), chống race-condition. |
 | **Forms, Auth & Security** | `react-hook-form` · `zod` · `expo-secure-store` · `@supabase/supabase-js` | Validation chéo trường, lưu phiên mã hóa trong Android Keystore (`SecureStore`), hỗ trợ Offline Auth Policy, lọc PII (`scrubText`). |
 | **Offline-First DB & Map** | `expo-sqlite` · `@react-native-async-storage/async-storage` · `@maplibre/maplibre-react-native` v11 | Lưu cục bộ theo từng `user_id`; bản đồ vector native **OpenFreeMap** (0₫, không cần Google Maps API Key). |
 | **Core Seminar & Sensors** | `expo-location` · `expo-task-manager` · `expo-notifications` · `expo-battery` · `expo-sensors` · `expo-haptics` · `geolib` | Tracking foreground/background, Multi-Geofence (`150m+`, Hysteresis `+15m`, `accuracy <= 45m`, DWELL `30s`), Pedometer Context-Aware Pin. |
-| **Monitoring & Testing** | `@sentry/react-native` · `ErrorBoundary` · `tests/run_all_tests.js` · `jest` + RNTL v14 · `.maestro` · ESLint | Báo lỗi kèm source map EAS, tự động kiểm thử 110 test cases + 4 Jest/RNTL suites + Maestro E2E + `tsc --noEmit` + `eslint`. |
+| **Monitoring & Testing** | `@sentry/react-native` · `ErrorBoundary` · `tests/run_all_tests.js` · `jest` + RNTL v14 · `.maestro` · ESLint | Báo lỗi kèm source map EAS, tự động kiểm thử 113 test cases + 4 Jest/RNTL suites + Maestro E2E + `tsc --noEmit` + `eslint`. |
 
 ---
 
@@ -95,7 +95,7 @@ FitnessTrackerandSeminar/
 │   └── workout_flow.yaml            # Kịch bản E2E Maestro cho luồng tập luyện chính
 ├── tests/
 │   ├── jest/                        # Bộ kiểm thử Testing Pyramid (Unit + Component + Integration RNTL)
-│   └── run_all_tests.js             # Bộ 110 test cases tự động (Seminar + Tuần 1–4)
+│   └── run_all_tests.js             # Bộ 113 test cases tự động (Seminar + Tuần 1–4)
 ├── .env.example                     # Mẫu biến môi trường (KHÔNG commit file .env thật)
 ├── jest.config.js                   # Cấu hình Jest + jest-expo + RNTL v14
 ├── eslint.config.js                 # Cấu hình ESLint flat config chuẩn Expo SDK 58
@@ -140,11 +140,11 @@ npm install
 
 ### Bước 4: Các lệnh kiểm tra bắt buộc trước khi mở Pull Request / Build
 ```powershell
-npm run verify:all    # Chạy lần lượt: tsc --noEmit, expo lint, npm test (110 cases), jest (4 suites)
+npm run verify:all    # Chạy lần lượt: tsc --noEmit, expo lint, npm test (113 cases), jest (4 suites)
 npx expo-doctor       # Kiểm tra 20/20 tương thích cấu hình & gói Expo SDK 58
 ```
 
-> ⚠️ **Quy tắc cài thêm thư viện:** Luôn dùng **`npx expo install <tên-gói>`** (không dùng `npm install <tên-gói>` trực tiếp) để tránh lệch phiên bản React Native `0.88.1` / Expo SDK `58`.
+> ⚠️ **Quy tắc cài thêm thư viện:** Luôn dùng **`npx expo install <tên-gói>`** (không dùng `npm install <tên-gói>` trực tiếp) để tránh lệch phiên bản React Native `0.88.2` / Expo SDK `58`.
 
 ---
 
@@ -239,7 +239,7 @@ git checkout <ten-nhanh-duoc-phan-cong>
 | :--- | :--- | :---: |
 | **1. Đồng bộ SDK 58 (`expo-doctor`)** | Chạy `npx expo install --fix` đồng bộ `expo`, `react-native`, `react-native-screens`, `react-native-worklets` và các module Expo đạt **20/20 checks passed**. | ✅ Hoàn tất |
 | **2. Kiểm tra tĩnh & React Compiler (ESLint)** | Cài chuẩn `eslint` + `eslint-config-expo`, xử lý sạch 100% lỗi React hooks/purity/refs/immutability (`MapScreen.js`, `FilterBottomSheet.tsx`, `SkeletonLoader.tsx`, `SwipeableWorkoutRow.tsx`, `AnalyticsScreen.tsx`, `WorkoutHistoryScreen.tsx`, `ProfileScreen.tsx`) -> `npm run lint` **0 errors**. | ✅ Hoàn tất |
-| **3. Khớp Maestro & Bảo vệ artifact** | Đồng bộ `appId: com.uit.ie307.fitnesstrackerseminar` trong `.maestro/workout_flow.yaml`, khóa `*.apk`/`*.aab`/`.expo_verify_bundle/` trong `.gitignore`, bổ sung **Group 13 Release Readiness** (`110 PASSED, 0 FAILED`) & script `npm run verify:all`. | ✅ Hoàn tất |
+| **3. Khớp Maestro, Multi-Geofence & Bảo vệ artifact** | Đồng bộ `appId: com.uit.ie307.fitnesstrackerseminar` trong `.maestro/workout_flow.yaml`, tích hợp `multiGeofenceManager` + `distanceInterval` cho Foreground `MapScreen.js`, đồng bộ xóa Geofence/Workout hai chiều, nâng tương phản WCAG AA (`>= 4.5:1`), bổ sung **Group 13 Release Readiness** (`113 PASSED, 0 FAILED`) & script `npm run verify:all`. | ✅ Hoàn tất |
 | **4. Đóng gói & Kiểm thử thực địa cuối kỳ** | Chạy `npx expo export --platform android` kiểm chứng Hermes bundle; chạy EAS Build xuất `.apk` (`preview`) & `.aab` (`production`), test thực địa trên Android thật & hoàn thiện slide bảo vệ. | 🚀 Sẵn sàng Build |
 
 ---
