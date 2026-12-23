@@ -1,13 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  ScrollView,
-  StyleSheet,
-  Platform,
-  StatusBar,
-} from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Switch } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { getDistance } from 'geolib';
 
@@ -16,11 +9,21 @@ import { UIT_GEOFENCE } from '../../config/geofenceConfig';
 import { GeofenceMonitor } from './geofenceEngine';
 import { calculateDistance } from './geoFenceHelper';
 import { useTranslation } from '../../store/useSettingsStore';
+import { colors, radius, spacing } from '../../theme/tokens';
+
+const LOG_ICONS = {
+  ENTER: { name: 'log-in-outline', color: colors.secondary },
+  EXIT: { name: 'log-out-outline', color: colors.danger },
+  DWELL: { name: 'time-outline', color: colors.primary },
+  NOISE: { name: 'warning-outline', color: colors.warning },
+  INFO: { name: 'information-circle-outline', color: colors.textMuted },
+};
 
 export default function GeofenceDiagnostics({ onClose = null }) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const [running, setRunning] = useState(false);
   const [stationaryMode, setStationaryMode] = useState(false);
+  const stationaryRef = useRef(false);
   const [logs, setLogs] = useState([]);
   const [report, setReport] = useState(null);
   const [currentInfo, setCurrentInfo] = useState(null);
@@ -48,11 +51,12 @@ export default function GeofenceDiagnostics({ onClose = null }) {
   };
 
   // Ghi nhận sự kiện
-  const addLog = (message) => {
-    const time = new Date().toLocaleTimeString();
-
+  const addLog = (message, type = 'INFO') => {
+    const time = new Date().toLocaleTimeString(language === 'vi' ? 'vi-VN' : 'en-US', {
+      hour12: false,
+    });
     setLogs((oldLogs) =>
-      [`[${time}] ${message}`, ...oldLogs].slice(0, 60)
+      [{ id: `${Date.now()}-${Math.random()}`, time, type, message }, ...oldLogs].slice(0, 60)
     );
   };
 
@@ -77,7 +81,8 @@ export default function GeofenceDiagnostics({ onClose = null }) {
         t('diagnostics.logIgnored', {
           acc: accuracy?.toFixed(1) ?? 'N/A',
           max: UIT_GEOFENCE.maxAccuracyMeters,
-        })
+        }),
+        'NOISE'
       );
       setCurrentInfo((prev) =>
         prev
@@ -137,21 +142,21 @@ export default function GeofenceDiagnostics({ onClose = null }) {
 
       if (evaluation.event === 'ENTER') {
         d.entries.push({ crossingTime, latency });
-        addLog(t('diagnostics.logEntered', { latency: latency.toFixed(0) }));
+        addLog(t('diagnostics.logEntered', { latency: latency.toFixed(0) }), 'ENTER');
       } else {
         d.exits.push({ crossingTime, latency });
-        addLog(t('diagnostics.logExited', { latency: latency.toFixed(0) }));
+        addLog(t('diagnostics.logExited', { latency: latency.toFixed(0) }), 'EXIT');
       }
     } else if (evaluation.event === 'DWELL') {
       const dwellSecs = Math.round(evaluation.dwellDurationMs / 1000);
       d.dwells.push({ time: now, dwellDurationMs: evaluation.dwellDurationMs });
-      addLog(t('diagnostics.logDwell', { seconds: dwellSecs }));
+      addLog(t('diagnostics.logDwell', { seconds: dwellSecs }), 'DWELL');
     }
 
     d.previous = current;
 
     // Kiểm tra GPS Drift khi thiết bị đứng yên
-    if (stationaryMode) {
+    if (stationaryRef.current) {
       if (!d.anchor) {
         d.anchor = { latitude, longitude };
         addLog(t('diagnostics.logDriftAnchor'));
@@ -194,6 +199,9 @@ export default function GeofenceDiagnostics({ onClose = null }) {
     setReport(null);
     setCurrentInfo(null);
 
+    stationaryRef.current = false;
+    setStationaryMode(false);
+
     // Truyền object cấu hình chuẩn cho LocationService.startWatchingLocation
     const gpsSubscription = await startWatchingLocation(processLocation, {
       accuracy: Location.Accuracy.High,
@@ -225,13 +233,11 @@ export default function GeofenceDiagnostics({ onClose = null }) {
 
     const allEvents = [...d.entries, ...d.exits];
     const averageLatency = allEvents.length
-      ? allEvents.reduce((sum, event) => sum + event.latency, 0) /
-        allEvents.length
+      ? allEvents.reduce((sum, event) => sum + event.latency, 0) / allEvents.length
       : 0;
 
     const averageAccuracy = d.accuracies.length
-      ? d.accuracies.reduce((sum, value) => sum + value, 0) /
-        d.accuracies.length
+      ? d.accuracies.reduce((sum, value) => sum + value, 0) / d.accuracies.length
       : 0;
 
     const result = {
@@ -261,134 +267,165 @@ export default function GeofenceDiagnostics({ onClose = null }) {
     };
   }, []);
 
+  const toggleDrift = (enabled) => {
+    stationaryRef.current = enabled;
+    setStationaryMode(enabled);
+    if (data.current) {
+      data.current.anchor = null;
+      data.current.maxDrift = 0;
+    }
+  };
+
+  const statusTone =
+    currentInfo?.status === 'INSIDE'
+      ? { bg: colors.secondaryLight, fg: colors.secondary, label: t('diagnostics.statusInside') }
+      : currentInfo?.inBufferZone
+      ? { bg: colors.warningLight, fg: colors.warningDark, label: t('diagnostics.statusBuffer') }
+      : { bg: colors.surfaceMuted, fg: colors.textSecondary, label: t('diagnostics.statusOutside') };
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
-      <View style={styles.headerRow}>
-        <Text style={styles.title}>{t('diagnostics.title')}</Text>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <View style={styles.header}>
         {typeof onClose === 'function' && (
-          <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
-            <Text style={styles.closeBtnText}>{t('diagnostics.backToMap')}</Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t('diagnostics.backToMap')}
+            style={styles.backBtn}
+            onPress={onClose}
+            hitSlop={8}
+          >
+            <Ionicons name="arrow-back" size={22} color={colors.text} />
           </TouchableOpacity>
         )}
-      </View>
-
-      <View style={styles.configCard}>
-        <Text style={styles.configText}>
-          {t('diagnostics.zoneSummary', { name: UIT_GEOFENCE.name, radius: UIT_GEOFENCE.radius })}
-        </Text>
-        <Text style={styles.configSubText}>
-          {t('diagnostics.configSummary', {
-            hysteresis: UIT_GEOFENCE.hysteresisMeters,
-            maxAcc: UIT_GEOFENCE.maxAccuracyMeters,
-            samples: UIT_GEOFENCE.confirmSamples,
-            dwell: UIT_GEOFENCE.dwellTimeMs / 1000,
-          })}
-        </Text>
-      </View>
-
-      <View style={styles.buttons}>
-        <TouchableOpacity
-          style={[styles.actionBtn, running ? styles.btnDisabled : styles.btnPrimary]}
-          onPress={startTest}
-          disabled={running}
-        >
-          <Text style={styles.actionBtnText}>
-            {running ? t('diagnostics.running') : t('diagnostics.start')}
+        <View style={styles.headerText}>
+          <Text style={styles.title} numberOfLines={1}>
+            {t('diagnostics.title')}
           </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.actionBtn, !running ? styles.btnDisabled : styles.btnDanger]}
-          onPress={stopTest}
-          disabled={!running}
-        >
-          <Text style={styles.actionBtnText}>{t('diagnostics.stop')}</Text>
-        </TouchableOpacity>
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {UIT_GEOFENCE.name}
+          </Text>
+        </View>
       </View>
 
-      <TouchableOpacity
-        style={[
-          styles.actionBtn,
-          !running ? styles.btnDisabled : stationaryMode ? styles.btnWarning : styles.btnSecondary,
-        ]}
-        onPress={() => {
-          setStationaryMode((old) => !old);
+      <View style={styles.chips}>
+        {[
+          t('diagnostics.chipRadius', { radius: UIT_GEOFENCE.radius }),
+          t('diagnostics.chipHysteresis', { hysteresis: UIT_GEOFENCE.hysteresisMeters }),
+          t('diagnostics.chipFilter', { maxAcc: UIT_GEOFENCE.maxAccuracyMeters }),
+          t('diagnostics.chipConfirm', { samples: UIT_GEOFENCE.confirmSamples }),
+          t('diagnostics.chipDwell', { dwell: UIT_GEOFENCE.dwellTimeMs / 1000 }),
+        ].map((label) => (
+          <View key={label} style={styles.chip}>
+            <Text style={styles.chipText}>{label}</Text>
+          </View>
+        ))}
+      </View>
 
-          if (data.current) {
-            data.current.anchor = null;
-            data.current.maxDrift = 0;
-          }
-        }}
-        disabled={!running}
-      >
-        <Text style={styles.actionBtnText}>
-          {stationaryMode ? t('diagnostics.driftOn') : t('diagnostics.driftOff')}
-        </Text>
-      </TouchableOpacity>
+      <View style={styles.card}>
+        {running ? (
+          <View style={styles.runningRow}>
+            <View style={styles.liveDot} />
+            <Text style={styles.runningText} numberOfLines={1}>
+              {t('diagnostics.recordingCount', { count: currentInfo?.samples ?? 0 })}
+            </Text>
+            <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnDanger]} onPress={stopTest}>
+              <Ionicons name="stop" size={16} color={colors.onPrimary} />
+              <Text style={styles.btnText}>{t('diagnostics.stopShort')}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnPrimary]} onPress={startTest}>
+            <Ionicons name="play" size={16} color={colors.onPrimary} />
+            <Text style={styles.btnText}>
+              {report ? t('diagnostics.retryTest') : t('diagnostics.startNew')}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        <View style={styles.divider} />
+
+        <View style={styles.toggleRow}>
+          <Ionicons name="locate-outline" size={20} color={running ? colors.primary : colors.textMuted} />
+          <View style={styles.toggleText}>
+            <Text style={[styles.toggleTitle, !running && styles.muted]}>{t('diagnostics.driftTitle')}</Text>
+            <Text style={styles.toggleHint}>{t('diagnostics.driftHint')}</Text>
+          </View>
+          <Switch
+            accessibilityLabel={t('diagnostics.driftTitle')}
+            value={stationaryMode}
+            onValueChange={toggleDrift}
+            disabled={!running}
+            trackColor={{ true: colors.primary, false: colors.border }}
+          />
+        </View>
+      </View>
 
       {currentInfo && (
-        <View style={styles.section}>
-          <Text style={styles.heading}>{t('diagnostics.currentHeading')}</Text>
-          <Text>
-            {t('diagnostics.status', {
-              status: currentInfo.status,
-              buffer: currentInfo.inBufferZone ? t('diagnostics.bufferZone') : '',
-            })}
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>{t('diagnostics.currentHeading')}</Text>
+            <View style={[styles.badge, { backgroundColor: statusTone.bg }]}>
+              <Text style={[styles.badgeText, { color: statusTone.fg }]}>{statusTone.label}</Text>
+            </View>
+          </View>
+          <Row label={t('diagnostics.distHaversine')} value={`${currentInfo.distance?.toFixed(2)} m`} />
+          <Row label={t('diagnostics.distGeolib')} value={`${currentInfo.geolibDistance} m`} />
+          <Row label={t('diagnostics.crossCheckDiff')} value={`${currentInfo.crossCheckDiff.toFixed(2)} m`} />
+          <Row
+            label={t('diagnostics.gpsAccuracy')}
+            value={currentInfo.accuracy != null ? `±${currentInfo.accuracy.toFixed(1)} m` : '—'}
+          />
+          <Row label={t('diagnostics.dwellTime')} value={`${currentInfo.dwellSeconds} s`} />
+          <Row
+            label={t('diagnostics.samplesRatio')}
+            value={`${currentInfo.samples} / ${currentInfo.ignoredSamples}`}
+          />
+          <Row label={t('diagnostics.maxDrift')} value={`${currentInfo.maxDrift.toFixed(2)} m`} />
+          <Text style={styles.coords}>
+            {currentInfo.latitude.toFixed(6)}, {currentInfo.longitude.toFixed(6)}
           </Text>
-          <Text>{t('diagnostics.dwellTime', { seconds: currentInfo.dwellSeconds })}</Text>
-          <Text>{t('diagnostics.distHaversine', { distance: currentInfo.distance?.toFixed(2) ?? '0' })}</Text>
-          <Text>{t('diagnostics.distGeolib', { distance: currentInfo.geolibDistance })}</Text>
-          <Text>{t('diagnostics.crossCheckDiff', { diff: currentInfo.crossCheckDiff.toFixed(2) })}</Text>
-          <Text>
-            {t('diagnostics.gpsAccuracy', {
-              accuracy: currentInfo.accuracy != null ? `±${currentInfo.accuracy.toFixed(1)} m` : 'N/A',
-            })}
-          </Text>
-          <Text>
-            {t('diagnostics.coords', {
-              lat: currentInfo.latitude.toFixed(6),
-              lng: currentInfo.longitude.toFixed(6),
-            })}
-          </Text>
-          <Text>
-            {t('diagnostics.samplesRatio', {
-              samples: currentInfo.samples,
-              ignored: currentInfo.ignoredSamples,
-            })}
-          </Text>
-          <Text>{t('diagnostics.maxDrift', { drift: currentInfo.maxDrift.toFixed(2) })}</Text>
         </View>
       )}
 
       {report && (
-        <View style={styles.section}>
-          <Text style={styles.heading}>{t('diagnostics.reportHeading')}</Text>
-          <Text>
-            {t('diagnostics.totalSamples', {
-              samples: report.samples,
-              ignored: report.ignoredSamples,
-            })}
-          </Text>
-          <Text>{t('diagnostics.entries', { count: report.entries })}</Text>
-          <Text>{t('diagnostics.dwells', { count: report.dwells })}</Text>
-          <Text>{t('diagnostics.exits', { count: report.exits })}</Text>
-          <Text>{t('diagnostics.stateChanges', { count: report.stateChanges })}</Text>
-          <Text>{t('diagnostics.avgLatency', { ms: report.averageLatency.toFixed(2) })}</Text>
-          <Text>{t('diagnostics.avgAccuracy', { m: report.averageAccuracy.toFixed(2) })}</Text>
-          <Text>{t('diagnostics.maxDiff', { m: report.maxCrossCheckDiff.toFixed(2) })}</Text>
-          <Text>{t('diagnostics.maxDrift', { drift: report.maxDrift.toFixed(2) })}</Text>
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>{t('diagnostics.reportHeading')}</Text>
+          <View style={styles.tiles}>
+            {[
+              ['ENTER', report.entries],
+              ['DWELL', report.dwells],
+              ['EXIT', report.exits],
+            ].map(([label, count]) => (
+              <View key={label} style={styles.tile}>
+                <Ionicons name={LOG_ICONS[label].name} size={18} color={LOG_ICONS[label].color} />
+                <Text style={styles.tileValue}>{count}</Text>
+                <Text style={styles.tileLabel}>{label}</Text>
+              </View>
+            ))}
+          </View>
+          <Row label={t('diagnostics.avgLatency')} value={`${(report.averageLatency / 1000).toFixed(2)} s`} />
+          <Row label={t('diagnostics.avgAccuracy')} value={`${report.averageAccuracy.toFixed(2)} m`} />
+          <Row label={t('diagnostics.maxDiff')} value={`${report.maxCrossCheckDiff.toFixed(2)} m`} />
+          <Row label={t('diagnostics.maxDrift')} value={`${report.maxDrift.toFixed(2)} m`} />
+          <Row
+            label={t('diagnostics.totalSamplesRatio')}
+            value={`${report.samples} / ${report.ignoredSamples}`}
+          />
+          <Row label={t('diagnostics.stateChanges')} value={String(report.stateChanges)} />
         </View>
       )}
 
-      <View style={styles.section}>
-        <Text style={styles.heading}>{t('diagnostics.eventLog')}</Text>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>{t('diagnostics.eventLog')}</Text>
         {logs.length === 0 ? (
           <Text style={styles.emptyLog}>{t('diagnostics.emptyLog')}</Text>
         ) : (
-          logs.map((log, index) => (
-            <Text key={index} style={styles.log}>
-              {log}
-            </Text>
+          logs.map((log) => (
+            <View key={log.id} style={styles.logRow}>
+              <Ionicons name={LOG_ICONS[log.type].name} size={16} color={LOG_ICONS[log.type].color} />
+              <Text style={styles.logTime}>{log.time}</Text>
+              <Text style={styles.logText}>{log.message}</Text>
+            </View>
           ))
         )}
       </View>
@@ -396,108 +433,102 @@ export default function GeofenceDiagnostics({ onClose = null }) {
   );
 }
 
+function Row({ label, value }) {
+  return (
+    <View style={styles.row}>
+      <Text style={styles.rowLabel}>{label}</Text>
+      <Text style={styles.rowValue}>{value}</Text>
+    </View>
+  );
+}
+
+const tabular = { fontVariant: ['tabular-nums'] };
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#fff',
-  },
-  contentContainer: {
-    padding: 16,
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 12 : 16,
-    paddingBottom: 40,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#003366',
-  },
-  closeBtn: {
-    backgroundColor: '#E9ECEF',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  closeBtnText: {
-    color: '#003366',
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  configCard: {
-    backgroundColor: '#EBF3FA',
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 10,
-  },
-  configText: {
-    fontWeight: '700',
-    color: '#003366',
-    marginBottom: 4,
-  },
-  configSubText: {
-    fontSize: 12,
-    color: '#355070',
-  },
-  buttons: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginVertical: 10,
-    gap: 10,
-  },
-  actionBtn: {
-    flex: 1,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  btnPrimary: {
-    backgroundColor: '#0066CC',
-  },
-  btnSecondary: {
-    backgroundColor: '#17A2B8',
-  },
-  btnWarning: {
-    backgroundColor: '#E67E22',
-  },
-  btnDanger: {
-    backgroundColor: '#D9534F',
-  },
-  btnDisabled: {
-    backgroundColor: '#BDBDBD',
-  },
-  actionBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  section: {
-    marginTop: 16,
-    padding: 12,
-    backgroundColor: '#F5F7FA',
-    borderRadius: 10,
+  container: { flex: 1, backgroundColor: colors.background },
+  content: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.md },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.full,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#E3E8EF',
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  heading: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#003366',
-    marginBottom: 8,
+  headerText: { flex: 1 },
+  title: { fontSize: 20, fontWeight: '700', color: colors.text },
+  subtitle: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    backgroundColor: colors.primaryLight,
   },
-  log: {
-    fontSize: 12.5,
-    color: '#222',
-    marginBottom: 5,
+  chipText: { fontSize: 12, fontWeight: '600', color: colors.primaryDark },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  emptyLog: {
-    fontSize: 13,
-    color: '#666',
-    fontStyle: 'italic',
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.xs,
   },
+  cardTitle: { fontSize: 15, fontWeight: '700', color: colors.text, marginBottom: spacing.xs },
+  btn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+  },
+  btnPrimary: { backgroundColor: colors.primary },
+  btnDanger: { backgroundColor: colors.danger },
+  btnText: { color: colors.onPrimary, fontWeight: '700', fontSize: 14 },
+  runningRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  liveDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.danger },
+  runningText: { flex: 1, fontSize: 14, fontWeight: '600', color: colors.text, ...tabular },
+  divider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.md },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  toggleText: { flex: 1 },
+  toggleTitle: { fontSize: 14, fontWeight: '600', color: colors.text },
+  toggleHint: { fontSize: 12, color: colors.textMuted },
+  muted: { color: colors.textMuted },
+  badge: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.full },
+  badgeText: { fontSize: 12, fontWeight: '700' },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.surfaceMuted,
+  },
+  rowLabel: { flex: 1, fontSize: 13, color: colors.textSecondary },
+  rowValue: { fontSize: 13, fontWeight: '700', color: colors.text, ...tabular },
+  coords: { marginTop: spacing.sm, fontSize: 12, color: colors.textMuted, ...tabular },
+  tiles: { flexDirection: 'row', gap: spacing.sm, marginVertical: spacing.sm },
+  tile: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.background,
+  },
+  tileValue: { fontSize: 20, fontWeight: '700', color: colors.text, marginTop: 2, ...tabular },
+  tileLabel: { fontSize: 11, fontWeight: '600', color: colors.textSecondary },
+  emptyLog: { fontSize: 13, color: colors.textMuted },
+  logRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, paddingVertical: 4 },
+  logTime: { fontSize: 12, color: colors.textMuted, ...tabular },
+  logText: { flex: 1, fontSize: 13, color: colors.text },
 });

@@ -48,7 +48,7 @@ export async function configureGeofenceNotificationChannel() {
       // eslint-disable-next-line import/namespace
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 150, 250],
-      sound: 'default',
+      // Omitting `sound` keeps the system default; the string 'default' is looked up as a custom res/raw file.
       // eslint-disable-next-line import/namespace
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
       showBadge: false,
